@@ -90,6 +90,16 @@ linters:
           msg: pass the caller's context (Sonar go:S8239); only main.go creates the root context
         - pattern: ^os\.Chmod$
           msg: permission bits do not apply on Windows; keep such tests in a _unix_test.go file
+        - pattern: ^slog\.(Logger\.)?Error(Context)?$
+          pkg: ^log/slog$
+          msg: return the error; Cobra reports a run-ending error once (no ERROR level)
+    sloglint:
+      attr-only: true
+      context: scope
+      static-msg: true
+      key-naming-case: snake
+      msg-style: capitalized
+      no-global: all
     funlen:
       lines: 60
       statements: 40

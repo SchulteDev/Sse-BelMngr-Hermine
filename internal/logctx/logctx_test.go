@@ -20,8 +20,8 @@ func TestWith_roundTrip(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	ctx := With(t.Context(), logger.With(slog.String("file", "a.pdf")))
-	From(ctx).DebugContext(ctx, "hello")
+	From(ctx).DebugContext(ctx, "Hello")
 
-	assert.Contains(t, buf.String(), "msg=hello")
+	assert.Contains(t, buf.String(), "msg=Hello")
 	assert.Contains(t, buf.String(), "file=a.pdf")
 }

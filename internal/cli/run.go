@@ -28,9 +28,9 @@ func runImport(ctx context.Context, cmd *cobra.Command, cfg Config) error {
 	if globErr != nil {
 		return fmt.Errorf("failed to get files to import from glob pattern %q: %w", cfg.FilesToImportGlob, globErr)
 	}
-	logger.Debug("Found files to import", slog.String("glob_pattern", cfg.FilesToImportGlob), slog.Int("count", len(filesToImport)))
+	logger.DebugContext(ctx, "Found files to import", slog.String("glob_pattern", cfg.FilesToImportGlob), slog.Int("count", len(filesToImport)))
 	if len(filesToImport) == 0 {
-		logger.Info("No files to import found")
+		logger.InfoContext(ctx, "No files to import found")
 		return nil
 	}
 
@@ -40,7 +40,7 @@ func runImport(ctx context.Context, cmd *cobra.Command, cfg Config) error {
 	}
 	defer func() {
 		if closeErr := store.Close(); closeErr != nil {
-			logger.Warn("Failed to close BelegManager database", slog.Any("error", closeErr))
+			logger.WarnContext(ctx, "Failed to close BelegManager database", slog.Any("error", closeErr))
 		}
 	}()
 
@@ -49,9 +49,9 @@ func runImport(ctx context.Context, cmd *cobra.Command, cfg Config) error {
 	if backupErr != nil {
 		return backupErr
 	}
-	logger.Info("Backed up BelegManager database", slog.String("backup_file", backupPath))
+	logger.InfoContext(ctx, "Backed up BelegManager database", slog.String("backup_file", backupPath))
 	if pruneErr := store.PruneBackups(ctx, cfg.KeepBackups); pruneErr != nil {
-		logger.Warn("Failed to remove old BelegManager database backups", slog.Any("error", pruneErr))
+		logger.WarnContext(ctx, "Failed to remove old BelegManager database backups", slog.Any("error", pruneErr))
 	}
 
 	analyzer := docintel.New(docintel.Config{Endpoint: cfg.DIEndpoint, Key: cfg.DIKey, Timeout: cfg.DITimeout})
@@ -59,9 +59,9 @@ func runImport(ctx context.Context, cmd *cobra.Command, cfg Config) error {
 
 	logFilePath, logErr := importer.WriteLogFile(store.DataDir(), runAt, results)
 	if logErr != nil {
-		logger.Warn("Failed to write CSV import log", slog.Any("error", logErr))
+		logger.WarnContext(ctx, "Failed to write CSV import log", slog.Any("error", logErr))
 	} else {
-		logger.Info("Wrote CSV import log", slog.String("csv_log_file", logFilePath))
+		logger.InfoContext(ctx, "Wrote CSV import log", slog.String("csv_log_file", logFilePath))
 	}
 
 	if ctx.Err() != nil {

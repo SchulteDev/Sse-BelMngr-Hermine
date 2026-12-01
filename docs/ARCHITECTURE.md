@@ -81,6 +81,7 @@ sequenceDiagram
 
 - An error is logged once, where it is handled: per file in `importer.processFile`, run-ending ones by
   Cobra. Lower layers wrap it with `%w` and do not log it.
+- Enforced by `sloglint` and `forbidigo` in [`.golangci.yml`](../.golangci.yml).
 
 ## BelegManager Data Model (as Used)
 
