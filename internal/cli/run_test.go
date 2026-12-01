@@ -68,7 +68,7 @@ func Test_runImport_documentFailureFailsRun(t *testing.T) {
 
 	// then
 	require.ErrorIs(t, err, errImportFailures)
-	require.ErrorContains(t, err, "1 of 1 documents failed")
+	require.EqualError(t, err, "import incomplete: 1 of 1 documents failed, see the warnings above and the CSV import log")
 	assert.Equal(t, 2, exitCode(err))
 	logFiles, globErr := filepath.Glob(filepath.Join(dataDir, "_import-log-*.csv"))
 	require.NoError(t, globErr)
@@ -85,4 +85,14 @@ func Test_runImport_documentFailureFailsRun(t *testing.T) {
 	assert.Equal(t, invoicePath, row[0])
 	assert.Equal(t, "failed", row[len(row)-2])
 	assert.Contains(t, row[len(row)-1], "HTTP status 401")
+}
+
+func Test_runImport_invalidGlob(t *testing.T) {
+	cmd := NewRootCommand(BuildInfo{})
+	cmd.SetOut(&bytes.Buffer{})
+	cfg := Config{FilesToImportGlob: filepath.Join(t.TempDir(), "[invalid"), BelegManagerDataDir: t.TempDir()}
+
+	err := runImport(t.Context(), cmd, cfg)
+
+	require.ErrorContains(t, err, "failed to get files to import from glob pattern")
 }

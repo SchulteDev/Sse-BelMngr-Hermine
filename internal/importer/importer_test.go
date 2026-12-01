@@ -1,13 +1,16 @@
 package importer
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -18,6 +21,7 @@ import (
 
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager"
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/docintel"
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
 const (
@@ -272,15 +276,22 @@ func TestImporter_Run_singleWriter(t *testing.T) {
 
 func TestImporter_Run_importsOnlyTheFirstInvoiceOfAFile(t *testing.T) {
 	store := openBelegManagerStore(t)
+	var logs bytes.Buffer
+	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	filePath := writeInputFile(t, testFile, "invoice")
 
 	results := New(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice, docintel.DocTypeInvoice)), store, 1).
-		Run(t.Context(), []string{writeInputFile(t, testFile, "invoice")})
+		Run(ctx, []string{filePath})
 
 	require.Len(t, results, 2)
 	require.NoError(t, results[0].Err)
 	require.ErrorIs(t, results[1].Err, ErrMultipleInvoices)
 	assert.Nil(t, results[1].Beleg)
 	assert.Equal(t, 1, countRows(t, openDatabase(t, store), "BmDoc_Beleg"), "the second invoice must not overwrite the first")
+	// Documents are numbered from 1 in the log; only the failed one is logged as warning.
+	assert.Contains(t, logs.String(), `level=DEBUG msg="Document imported" file=`+filePath+" document=1\n")
+	assert.Contains(t, logs.String(), `level=WARN msg="Failed to import document" file=`+filePath+` document=2 error="file contains more than one invoice`)
+	assert.Equal(t, 1, strings.Count(logs.String(), "level=WARN"))
 }
 
 func TestImporter_Run_reportsFilesWithoutDocument(t *testing.T) {

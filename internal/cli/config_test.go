@@ -259,3 +259,46 @@ func Test_loadDotEnv_setsEnvironment(t *testing.T) {
 	require.NoError(t, loadDotEnv())
 	assert.Equal(t, "from-dotenv", os.Getenv("HERMINE_TEST_DOTENV"))
 }
+
+func Test_loadDotEnv_unreadableFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	require.NoError(t, os.Mkdir(".env", 0o700))
+
+	assert.Error(t, loadDotEnv())
+}
+
+func TestConfig_dotEnvWarning(t *testing.T) {
+	tests := []struct {
+		name        string
+		setUp       func(t *testing.T)
+		wantWarning bool
+	}{
+		{name: "no .env", setUp: func(*testing.T) {}, wantWarning: false},
+		{name: "valid .env", setUp: func(t *testing.T) {
+			t.Helper()
+			require.NoError(t, os.WriteFile(".env", []byte("LOG_LEVEL=debug\n"), 0o600))
+		}, wantWarning: false},
+		{name: "unreadable .env", setUp: func(t *testing.T) {
+			t.Helper()
+			require.NoError(t, os.Mkdir(".env", 0o700))
+		}, wantWarning: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dataDir := isolateEnvironment(t)
+			tt.setUp(t)
+			var stderr bytes.Buffer
+			cmd := newRootCommand(BuildInfo{}, func(context.Context, *cobra.Command, Config) error { return nil })
+			cmd.SetArgs(requiredArgs(dataDir))
+			cmd.SetOut(&bytes.Buffer{})
+			cmd.SetErr(&stderr)
+
+			require.NoError(t, cmd.ExecuteContext(t.Context()))
+			if tt.wantWarning {
+				assert.Contains(t, stderr.String(), "Warning: Error loading .env file")
+			} else {
+				assert.Empty(t, stderr.String())
+			}
+		})
+	}
+}

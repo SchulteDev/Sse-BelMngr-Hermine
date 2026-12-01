@@ -102,3 +102,26 @@ func TestWriteLogFile(t *testing.T) {
 	require.NoError(t, readErr)
 	assert.Contains(t, string(content), "a.pdf,,,,,,,imported,\n")
 }
+
+func TestWriteLogFile_missingDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "missing")
+
+	logFilePath, err := WriteLogFile(dir, time.Now(), []Result{{File: testFile}})
+
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.ErrorContains(t, err, "failed to create CSV log file")
+	assert.Empty(t, logFilePath)
+}
+
+// writerFunc adapts a function to io.Writer.
+type writerFunc func(p []byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+func TestWriteLog_writeError(t *testing.T) {
+	errDiskFull := errors.New("disk full")
+
+	err := WriteLog(writerFunc(func([]byte) (int, error) { return 0, errDiskFull }), []Result{{File: testFile}})
+
+	require.ErrorIs(t, err, errDiskFull)
+}

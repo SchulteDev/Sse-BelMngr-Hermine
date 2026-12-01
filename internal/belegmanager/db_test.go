@@ -57,6 +57,26 @@ func TestOpen_missingTables(t *testing.T) {
 	assert.Nil(t, store)
 }
 
+func TestOpen_notADatabase(t *testing.T) {
+	dataDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dataDir, DatabaseFileName), []byte("not a database"), 0o600))
+
+	store, openErr := Open(t.Context(), dataDir)
+
+	require.ErrorContains(t, openErr, "failed to connect to SQLite database")
+	assert.Nil(t, store)
+}
+
+func TestOpen_notABelegManagerDatabase(t *testing.T) {
+	dataDir := t.TempDir()
+	execOnDatabaseFile(t, filepath.Join(dataDir, DatabaseFileName), "CREATE TABLE Other (id INTEGER)")
+
+	store, openErr := Open(t.Context(), dataDir)
+
+	require.ErrorContains(t, openErr, "failed to read BelegManager database version")
+	assert.Nil(t, store)
+}
+
 func TestStore_Backup(t *testing.T) {
 	// A single quote in the path verifies the quoting of the VACUUM INTO target.
 	dataDir := filepath.Join(t.TempDir(), "Max's BelegManager-Daten")
@@ -112,6 +132,8 @@ func TestStore_PruneBackups(t *testing.T) {
 	assert.FileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20251231235959.db4"))
 	assert.FileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20261201093015.db4"))
 
+	require.NoError(t, store.PruneBackups(t.Context(), 2), "as many backups as to keep")
+	require.NoError(t, store.PruneBackups(t.Context(), 3), "fewer backups than to keep")
 	require.NoError(t, store.PruneBackups(t.Context(), 0), "0 keeps all backups")
 	assert.FileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20251231235959.db4"))
 	assert.FileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20261201093015.db4"))

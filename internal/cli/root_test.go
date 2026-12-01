@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -39,4 +41,25 @@ func Test_exitCode_ofRootCommand(t *testing.T) {
 	cmd.SetErr(&bytes.Buffer{})
 
 	assert.Equal(t, 2, exitCode(cmd.ExecuteContext(t.Context())))
+}
+
+// requiredArgs returns the arguments for the required flags and the BelegManager data directory dataDir.
+func requiredArgs(dataDir string) []string {
+	return []string{"--" + flagDIKey, "k", "--" + flagDIEndpoint, "e", "--" + flagBelegManagerDataDir, dataDir}
+}
+
+func TestExecute(t *testing.T) {
+	dataDir := isolateEnvironment(t)
+	originalArgs := os.Args
+	t.Cleanup(func() { os.Args = originalArgs })
+
+	os.Args = []string{"Sse-BelMngr-Hermine", "--unknown-flag"}
+	assert.Equal(t, exitError, Execute(t.Context(), BuildInfo{}))
+
+	// No files to import: the run ends successfully before opening the database.
+	os.Args = []string{
+		"Sse-BelMngr-Hermine", "--" + flagFilesToImportGlob, filepath.Join(t.TempDir(), "*.pdf"), "--" + flagLogLevel, "error",
+	}
+	os.Args = append(os.Args, requiredArgs(dataDir)...)
+	assert.Equal(t, exitOK, Execute(t.Context(), BuildInfo{}))
 }

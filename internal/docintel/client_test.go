@@ -1,19 +1,24 @@
 package docintel
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
 const (
@@ -246,6 +251,14 @@ func TestClient_deadlineExceeded(t *testing.T) {
 	fake := &fakeDIServer{t: t, pollReplies: []fakeReply{{status: http.StatusOK, body: testRunningBody}}}
 	client := newTestClient(fake.start().URL)
 	client.timeout = 50 * time.Millisecond
+	errNoDeadline := errors.New("still polling long after the deadline")
+	polls := 0
+	client.sleep = func(ctx context.Context, d time.Duration) error {
+		if polls++; polls > 1000 { // fails fast instead of polling forever if the deadline is not applied
+			return errNoDeadline
+		}
+		return sleepContext(ctx, d)
+	}
 
 	start := time.Now()
 	result, err := analyzeTestInvoice(t, client)
@@ -365,4 +378,231 @@ func TestClient_missingFile(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrNotExist)
 	analyzeRequests, _ := fake.requestCounts()
 	assert.Equal(t, 0, analyzeRequests, "nothing must be sent")
+}
+
+func TestClient_zeroTimeoutMeansNoDeadline(t *testing.T) {
+	fake := &fakeDIServer{t: t, pollReplies: []fakeReply{{status: http.StatusOK, body: testSucceededBodyJSON}}}
+	client := newTestClient(fake.start().URL)
+	client.timeout = 0
+
+	result, err := analyzeTestInvoice(t, client)
+
+	require.NoError(t, err)
+	assert.Len(t, result.Documents, 1)
+}
+
+func TestClient_retriesWithExponentialBackoff(t *testing.T) {
+	unavailable := fakeReply{status: http.StatusServiceUnavailable}
+	fake := &fakeDIServer{
+		t:              t,
+		analyzeReplies: []fakeReply{unavailable, unavailable, {status: http.StatusInternalServerError}},
+		pollReplies:    []fakeReply{{status: http.StatusOK, body: testSucceededBodyJSON}},
+	}
+	client := newTestClient(fake.start().URL)
+	client.pollInterval = time.Second
+	client.maxBackoff = 3 * time.Second
+	sleeps := recordSleeps(client)
+
+	_, err := analyzeTestInvoice(t, client)
+
+	require.NoError(t, err)
+	analyzeRequests, _ := fake.requestCounts()
+	assert.Equal(t, 4, analyzeRequests)
+	require.Len(t, *sleeps, 3)
+	assertDelayWithJitter(t, time.Second, (*sleeps)[0])
+	assertDelayWithJitter(t, 2*time.Second, (*sleeps)[1])
+	assertDelayWithJitter(t, 3*time.Second, (*sleeps)[2])
+}
+
+// roundTripperFunc adapts a function to http.RoundTripper.
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestClient_retriesTransportErrors(t *testing.T) {
+	fake := &fakeDIServer{t: t, pollReplies: []fakeReply{{status: http.StatusOK, body: testSucceededBodyJSON}}}
+	client := newTestClient(fake.start().URL)
+	sleeps := recordSleeps(client)
+	failures := 1
+	client.hc.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		if failures > 0 {
+			failures--
+			return nil, errors.New("connection reset by peer")
+		}
+		return http.DefaultTransport.RoundTrip(req)
+	})
+
+	result, err := analyzeTestInvoice(t, client)
+
+	require.NoError(t, err)
+	assert.Len(t, result.Documents, 1)
+	analyzeRequests, _ := fake.requestCounts()
+	assert.Equal(t, 1, analyzeRequests, "the failed attempt did not reach the server")
+	require.Len(t, *sleeps, 1)
+	assertDelayWithJitter(t, client.pollInterval, (*sleeps)[0])
+}
+
+func TestClient_transportErrorAfterCancelIsNotRetried(t *testing.T) {
+	client := newTestClient("http://di.invalid")
+	sleeps := recordSleeps(client)
+	ctx, cancel := context.WithCancel(t.Context())
+	client.hc.Transport = roundTripperFunc(func(*http.Request) (*http.Response, error) {
+		cancel()
+		return nil, errors.New("connection reset by peer")
+	})
+
+	_, err := client.Analyze(ctx, filepath.Join(testDataDirectoryName, invoiceExampleFileName))
+
+	require.ErrorIs(t, err, context.Canceled)
+	require.ErrorContains(t, err, "HTTP POST request")
+	assert.Empty(t, *sleeps)
+}
+
+func TestClient_unexpectedResponses(t *testing.T) {
+	operationLocation := func(r *http.Request) string { return "http://" + r.Host + testOperationPath }
+	tests := []struct {
+		name    string
+		analyze func(w http.ResponseWriter, r *http.Request)
+		poll    func(w http.ResponseWriter)
+		wantErr string
+	}{
+		{
+			name:    "analyze not accepted",
+			analyze: func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) },
+			wantErr: "analyze request returned HTTP status 200: ok",
+		},
+		{
+			name:    "Operation-Location missing",
+			analyze: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusAccepted) },
+			wantErr: "Operation-Location header missing",
+		},
+		{
+			name: "Operation-Location invalid",
+			analyze: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Operation-Location", "http://[::1")
+				w.WriteHeader(http.StatusAccepted)
+			},
+			wantErr: "invalid Operation-Location header",
+		},
+		{
+			name: "polling not OK",
+			poll: func(w http.ResponseWriter) {
+				w.WriteHeader(http.StatusNoContent)
+			},
+			wantErr: "polling returned HTTP status 204",
+		},
+		{
+			name:    "polling response not JSON",
+			poll:    func(w http.ResponseWriter) { _, _ = w.Write([]byte("<html>")) },
+			wantErr: "failed to parse polling response",
+		},
+		{
+			name:    "analyzeResult missing",
+			poll:    func(w http.ResponseWriter) { _, _ = w.Write([]byte(`{"status":"succeeded"}`)) },
+			wantErr: "analyzeResult is missing",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodPost && tt.analyze != nil:
+					tt.analyze(w, r)
+				case r.Method == http.MethodPost:
+					w.Header().Set("Operation-Location", operationLocation(r))
+					w.WriteHeader(http.StatusAccepted)
+				default:
+					tt.poll(w)
+				}
+			}))
+			t.Cleanup(server.Close)
+			client := newTestClient(server.URL)
+			sleeps := recordSleeps(client)
+
+			result, err := analyzeTestInvoice(t, client)
+
+			require.ErrorIs(t, err, ErrUnexpectedResponse)
+			require.ErrorContains(t, err, tt.wantErr)
+			assert.Nil(t, result)
+			assert.Empty(t, *sleeps, "unexpected responses are not retried")
+		})
+	}
+}
+
+func TestClient_invalidEndpoint(t *testing.T) {
+	client := newTestClient("http://in valid")
+	sleeps := recordSleeps(client)
+
+	_, err := analyzeTestInvoice(t, client)
+
+	require.ErrorContains(t, err, "failed to create HTTP request")
+	assert.Empty(t, *sleeps)
+}
+
+func Test_evaluatePollResponse_logsUnexpectedStatus(t *testing.T) {
+	tests := []struct {
+		status      string
+		wantWarning bool
+	}{
+		{status: statusNotStarted, wantWarning: false},
+		{status: statusRunning, wantWarning: false},
+		{status: "paused", wantWarning: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.status, func(t *testing.T) {
+			var logs bytes.Buffer
+			ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: logctx.LevelTrace})))
+
+			status, done, err := evaluatePollResponse(ctx, &response{statusCode: http.StatusOK, body: []byte(`{"status":"` + tt.status + `"}`)})
+
+			require.NoError(t, err)
+			assert.False(t, done, "status %s means the analysis is not done", tt.status)
+			assert.Nil(t, status)
+			if tt.wantWarning {
+				assert.Contains(t, logs.String(), `level=WARN msg="Unexpected analysis status, trying again" status=paused`)
+			} else {
+				assert.NotContains(t, logs.String(), "level=WARN")
+				assert.Contains(t, logs.String(), `msg="Analysis running"`)
+			}
+		})
+	}
+}
+
+func TestHTTPError_Error(t *testing.T) {
+	err := &HTTPError{StatusCode: http.StatusUnauthorized, Body: `{"error":"denied"}`}
+
+	assert.Equal(t, `Document Intelligence request failed with HTTP status 401: {"error":"denied"}`, err.Error())
+}
+
+func Test_withJitter(t *testing.T) {
+	assert.Equal(t, time.Duration(0), withJitter(0))
+	assert.Equal(t, time.Duration(4), withJitter(4), "less than 5 leaves no room for jitter")
+	for range 100 {
+		assert.Contains(t, []time.Duration{5, 6}, withJitter(5))
+		assertDelayWithJitter(t, time.Second, withJitter(time.Second))
+	}
+}
+
+func Test_isRetryableHTTPStatus(t *testing.T) {
+	tests := map[int]bool{
+		http.StatusOK:                  false,
+		http.StatusBadRequest:          false,
+		http.StatusNotFound:            false,
+		http.StatusRequestTimeout:      true,
+		http.StatusTooManyRequests:     true,
+		499:                            false,
+		http.StatusInternalServerError: true,
+		http.StatusServiceUnavailable:  true,
+	}
+	for status, want := range tests {
+		assert.Equal(t, want, isRetryableHTTPStatus(status), "HTTP status %d", status)
+	}
+}
+
+func Test_truncateBody(t *testing.T) {
+	atLimit := strings.Repeat("a", maxErrorBodyBytes)
+	assert.Equal(t, atLimit, truncateBody([]byte(atLimit)))
+	assert.Equal(t, atLimit+"...", truncateBody([]byte(atLimit+"b")))
+	// A multi-byte rune cut at the limit is dropped instead of leaving invalid UTF-8.
+	assert.Equal(t, atLimit[1:]+"...", truncateBody([]byte(atLimit[1:]+"ä")))
 }

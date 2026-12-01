@@ -151,6 +151,8 @@ type e2eRun struct {
 	csvRows [][]string
 	// backups are the names of the database backups written by the run.
 	backups []string
+	// output is what the run printed.
+	output string
 }
 
 // runRootCommand runs the real root command for the files in importDir against the data directory dataDir and
@@ -171,8 +173,8 @@ func runRootCommand(ctx context.Context, t *testing.T, importDir, dataDir, diEnd
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
 
-	run := e2eRun{exitCode: exitCode(cmd.ExecuteContext(ctx))}
-	t.Log("Output of the run:\n" + out.String())
+	run := e2eRun{exitCode: exitCode(cmd.ExecuteContext(ctx)), output: out.String()}
+	t.Log("Output of the run:\n" + run.output)
 
 	logFiles, logGlobErr := filepath.Glob(filepath.Join(dataDir, "_import-log-*.csv"))
 	require.NoError(t, logGlobErr)
@@ -323,6 +325,8 @@ func Test_e2e(t *testing.T) {
 		run := runRootCommand(t.Context(), t, invoiceDir, dataDir, fakeDI.server.URL)
 
 		assert.Equal(t, exitOK, run.exitCode)
+		assert.NotContains(t, run.output, "level=WARN", "a successful run warns about nothing")
+		assert.Contains(t, run.output, `msg="Wrote CSV import log"`)
 		analyzeRequests, pollRequests := fakeDI.requests()
 		assert.Equal(t, 1, analyzeRequests)
 		assert.Equal(t, 2, pollRequests, "polled while running and once succeeded")
