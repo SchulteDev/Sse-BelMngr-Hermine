@@ -94,9 +94,11 @@ cross: ## Build for windows and darwin, compile the tests for windows
 fuzz: ## Fuzz the VAT rate parser for FUZZTIME (default 10s) as a smoke test
 	$(GO) test -run='^$$' -fuzz=FuzzParseVATRate -fuzztime=$(FUZZTIME) ./internal/docintel
 
-policy-check: ## Repository rules: no personal paths, required CI jobs present
+policy-check: ## Repository rules: no personal paths, the CI jobs branch protection requires
 	scripts/check-personal-paths.sh
-	scripts/check-workflow-contract.sh
+	@for job in lint test build; do \
+		grep -qE "^  $$job:" .github/workflows/ci.yml || { echo "ci.yml lacks the required job $$job" >&2; exit 1; }; \
+	done
 
 test-hooks: ## Pipe tests for the Claude Code hooks in .claude/hooks
 	scripts/test-hooks.sh
