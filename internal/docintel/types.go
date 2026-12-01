@@ -48,6 +48,7 @@ type apiError struct {
 	InnerError *apiError `json:"innererror"`
 }
 
+// String describes the error including its inner errors.
 func (e *apiError) String() string {
 	if e == nil {
 		return "no error details"
@@ -60,7 +61,9 @@ func (e *apiError) String() string {
 	return s
 }
 
-// AnalyzeResult is the result of a completed analysis.
+// AnalyzeResult is the result of a completed analysis. AnalyzeResult and the types it contains mirror the
+// JSON schema of the REST API, see
+// https://learn.microsoft.com/en-us/rest/api/aiservices/document-models/get-analyze-result?view=rest-aiservices-v4.0%20(2024-11-30)
 type AnalyzeResult struct {
 	APIVersion      string           `json:"apiVersion"`
 	ModelID         string           `json:"modelId"`

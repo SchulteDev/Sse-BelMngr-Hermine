@@ -50,6 +50,7 @@ type HTTPError struct {
 	Body string
 }
 
+// Error implements the error interface.
 func (e *HTTPError) Error() string {
 	return fmt.Sprintf("Document Intelligence request failed with HTTP status %d: %s", e.StatusCode, e.Body)
 }

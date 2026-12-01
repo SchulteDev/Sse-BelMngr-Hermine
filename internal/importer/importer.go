@@ -39,6 +39,7 @@ type Tx interface {
 
 // BelegManagerStore adapts *belegmanager.Store to Store.
 type BelegManagerStore struct {
+	// Store is the opened BelegManager store.
 	Store *belegmanager.Store
 }
 
