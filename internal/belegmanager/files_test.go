@@ -1,6 +1,7 @@
 package belegmanager
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -44,6 +45,53 @@ func Test_copyFileIntoRoot_targetAlreadyPresent(t *testing.T) {
 	copiedContent, readErr := os.ReadFile(filepath.Join(targetDirectory, copiedFileName))
 	require.NoError(t, readErr)
 	assert.Equal(t, "new content", string(copiedContent))
+}
+
+func Test_copyFileIntoRoot_sameNameThreeTimesInOneSecond(t *testing.T) {
+	targetDirectory := t.TempDir()
+	root := openRoot(t, targetDirectory)
+	now := time.Date(2026, 12, 1, 9, 30, 15, 0, time.UTC)
+	wantNames := []string{"invoice.pdf", "invoice_20261201093015.pdf", "invoice_20261201093015_2.pdf", "invoice_20261201093015_3.pdf"}
+
+	for i, wantName := range wantNames {
+		content := fmt.Sprintf("content %d", i)
+		fileToCopy := filepath.Join(t.TempDir(), "invoice.pdf")
+		require.NoError(t, os.WriteFile(fileToCopy, []byte(content), 0o600))
+
+		copiedFileName, copyErr := copyFileIntoRoot(t.Context(), fileToCopy, root, now)
+
+		require.NoError(t, copyErr)
+		assert.Equal(t, wantName, copiedFileName)
+		copiedContent, readErr := os.ReadFile(filepath.Join(targetDirectory, copiedFileName))
+		require.NoError(t, readErr)
+		assert.Equal(t, content, string(copiedContent))
+	}
+}
+
+func Test_copyFileIntoRoot_allNamesTaken(t *testing.T) {
+	targetDirectory := t.TempDir()
+	now := time.Date(2026, 12, 1, 9, 30, 15, 0, time.UTC)
+	for attempt := range maxCopyNames {
+		require.NoError(t, os.WriteFile(filepath.Join(targetDirectory, copyName("a.pdf", now, attempt)), nil, 0o600))
+	}
+	fileToCopy := filepath.Join(t.TempDir(), "a.pdf")
+	require.NoError(t, os.WriteFile(fileToCopy, []byte("content"), 0o600))
+
+	_, err := copyFileIntoRoot(t.Context(), fileToCopy, openRoot(t, targetDirectory), now)
+
+	require.ErrorIs(t, err, os.ErrExist)
+	require.ErrorContains(t, err, "100 names tried")
+	entries, readDirErr := os.ReadDir(targetDirectory)
+	require.NoError(t, readDirErr)
+	assert.Len(t, entries, maxCopyNames)
+}
+
+func Test_copyName(t *testing.T) {
+	now := time.Date(2026, 12, 1, 9, 30, 15, 0, time.UTC)
+
+	assert.Equal(t, "scan", copyName("scan", now, 0))
+	assert.Equal(t, "scan_20261201093015", copyName("scan", now, 1))
+	assert.Equal(t, "a.b_20261201093015_2.pdf", copyName("a.b.pdf", now, 2))
 }
 
 func Test_copyFileIntoRoot_missingSource(t *testing.T) {

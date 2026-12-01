@@ -8,31 +8,49 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
+// maxCopyNames bounds the names copyFileIntoRoot tries for one file.
+const maxCopyNames = 100
+
 // copyFileIntoRoot copies filePath into the directory root and returns the name of the copy. If a file with
-// the same name already exists there, the timestamp now is appended to the name of the copy.
+// the same name already exists there, the timestamp now is appended to the name of the copy, and if that is
+// taken too, a counter: invoice.pdf, invoice_<now>.pdf, invoice_<now>_2.pdf, invoice_<now>_3.pdf, ...
 func copyFileIntoRoot(ctx context.Context, filePath string, root *os.Root, now time.Time) (string, error) {
 	logger := logctx.From(ctx)
-	fileName := filepath.Base(filePath)
-	copyErr := copyFileToRoot(filePath, root, fileName)
-	if errors.Is(copyErr, os.ErrExist) {
-		fileExt := filepath.Ext(fileName)
-		fileNameWithTimeSuffix := fmt.Sprintf("%s_%s%s", fileName[:len(fileName)-len(fileExt)], now.Format(flatDateTime), fileExt)
-		logger.DebugContext(ctx, "File already exists, copying with time suffix",
-			slog.String("existing", fileName), slog.String("target", fileNameWithTimeSuffix))
-		fileName = fileNameWithTimeSuffix
-		copyErr = copyFileToRoot(filePath, root, fileName)
-	}
-	if copyErr != nil {
-		return "", fmt.Errorf("failed to copy %s into %s: %w", filePath, root.Name(), copyErr)
+	baseName := filepath.Base(filePath)
+	for attempt := range maxCopyNames {
+		fileName := copyName(baseName, now, attempt)
+		copyErr := copyFileToRoot(filePath, root, fileName)
+		if copyErr == nil {
+			logger.DebugContext(ctx, "Copied file", slog.String("source", filePath), slog.String("target", filepath.Join(root.Name(), fileName)))
+			return fileName, nil
+		}
+		if !errors.Is(copyErr, os.ErrExist) {
+			return "", fmt.Errorf("failed to copy %s into %s: %w", filePath, root.Name(), copyErr)
+		}
+		logger.DebugContext(ctx, "File name taken, trying another one", slog.String("existing", fileName))
 	}
 
-	logger.DebugContext(ctx, "Copied file", slog.String("source", filePath), slog.String("target", filepath.Join(root.Name(), fileName)))
-	return fileName, nil
+	return "", fmt.Errorf("failed to copy %s into %s: %d names tried, all taken: %w", filePath, root.Name(), maxCopyNames, os.ErrExist)
+}
+
+// copyName returns the name of the copy of a file named baseName for the 0-based attempt.
+func copyName(baseName string, now time.Time, attempt int) string {
+	if attempt == 0 {
+		return baseName
+	}
+	ext := filepath.Ext(baseName)
+	suffix := "_" + now.Format(flatDateTime)
+	if attempt > 1 {
+		suffix += "_" + strconv.Itoa(attempt)
+	}
+
+	return baseName[:len(baseName)-len(ext)] + suffix + ext
 }
 
 // copyFileToRoot copies filePath to name within root with the same permissions. It returns an error matching

@@ -160,7 +160,7 @@ KEEP_BACKUPS=20
 | VAT rate             | the rate of `TaxDetails` if there is exactly one, otherwise empty                                         |
 | Comment              | the line items and the confidence of `InvoiceTotal`                                                       |
 | Categories           | vendor name and customer name (created if missing, skipped if empty)                                      |
-| Document (asset)     | the file, copied into the data directory; if the name is taken, with a `_<yyyyMMddHHmmss>` suffix         |
+| Document (asset)     | the file, copied into the data directory; if the name is taken, with a `_<yyyyMMddHHmmss>` suffix (then `_2`, `_3`, …) |
 
 A file becomes one document with one Beleg. Of a file with several invoices only the first is
 imported, the others are reported as errors; split the file and import the parts. Documents that
