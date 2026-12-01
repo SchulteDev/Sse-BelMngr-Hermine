@@ -66,12 +66,10 @@ func invoiceResult(docTypes ...string) *docintel.AnalyzeResult {
 	result := &docintel.AnalyzeResult{}
 	for _, docType := range docTypes {
 		result.Documents = append(result.Documents, docintel.Document{
-			DocType: docType,
-			Fields: map[string]docintel.Field{
-				docintel.FieldVendorName:   {Content: testVendor},
-				docintel.FieldCustomerName: {Content: "Customer\nStreet 1\n"},
-				docintel.FieldInvoiceID:    {Content: "INV-1"},
-			},
+			DocType:      docType,
+			VendorName:   testVendor,
+			CustomerName: "Customer\nStreet 1\n",
+			InvoiceID:    "INV-1",
 		})
 	}
 
@@ -274,7 +272,7 @@ func TestImporter_Run_importsNoFurtherInvoiceAfterTheFirstFailed(t *testing.T) {
 		deletedVendor)
 	require.NoError(t, insertErr)
 	result := invoiceResult(docintel.DocTypeInvoice, docintel.DocTypeInvoice)
-	result.Documents[0].Fields = map[string]docintel.Field{docintel.FieldVendorName: {Content: deletedVendor}}
+	result.Documents[0] = docintel.Document{DocType: docintel.DocTypeInvoice, VendorName: deletedVendor}
 
 	results := New(staticAnalyzer(result), store, 1).Run(t.Context(), []string{writeInputFile(t, testFile, "invoice")})
 
@@ -300,7 +298,7 @@ func TestImporter_Run_reportsFilesWithoutDocument(t *testing.T) {
 func TestImporter_Run_skipsCategoriesWithoutName(t *testing.T) {
 	store := openBelegManagerStore(t)
 	result := invoiceResult(docintel.DocTypeInvoice)
-	delete(result.Documents[0].Fields, docintel.FieldCustomerName)
+	result.Documents[0].CustomerName = ""
 
 	results := New(staticAnalyzer(result), store, 1).Run(t.Context(), []string{writeInputFile(t, testFile, "invoice")})
 

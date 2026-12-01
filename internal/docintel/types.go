@@ -5,18 +5,6 @@ import "fmt"
 const DocTypeInvoice = "invoice"
 
 const (
-	FieldInvoiceTotal = "InvoiceTotal"
-	FieldVendorName   = "VendorName"
-	FieldCustomerName = "CustomerName"
-	FieldItems        = "Items"
-	FieldDescription  = "Description"
-	FieldInvoiceID    = "InvoiceId"
-	FieldInvoiceDate  = "InvoiceDate"
-	FieldTaxDetails   = "TaxDetails"
-	FieldRate         = "Rate"
-)
-
-const (
 	statusNotStarted = "notStarted"
 	statusRunning    = "running"
 	statusSucceeded  = "succeeded"
@@ -51,29 +39,6 @@ func (e *apiError) String() string {
 // AnalyzeResult and the types it contains model only the fields Hermine reads.
 type AnalyzeResult struct {
 	Documents []Document `json:"documents"`
-}
-
-// Document is one of possibly several documents in an analyzed file.
-type Document struct {
-	DocType string           `json:"docType"`
-	Fields  map[string]Field `json:"fields"`
-}
-
-// Field has one Value* set, depending on the field's type.
-type Field struct {
-	Content       string       `json:"content"`
-	Confidence    float64      `json:"confidence"`
-	ValueDate     *string      `json:"valueDate,omitempty"`
-	ValueCurrency *Currency    `json:"valueCurrency,omitempty"`
-	ValueArray    *[]FieldItem `json:"valueArray,omitempty"`
-}
-
-type Currency struct {
-	Amount float64 `json:"amount"`
-}
-
-type FieldItem struct {
-	ValueObject map[string]Field `json:"valueObject"`
 }
 
 func (s *analysisStatus) isStatusInProgress() bool {

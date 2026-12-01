@@ -18,10 +18,10 @@ const (
 func belegData(d *docintel.Document) belegmanager.BelegData {
 	return belegmanager.BelegData{
 		Name:       invoiceName(d),
-		Number:     d.Content(docintel.FieldInvoiceID),
-		Date:       d.Fields[docintel.FieldInvoiceDate].ValueDate,
-		Amount:     d.InvoiceTotal(),
-		VAT:        d.VATRate(),
+		Number:     d.InvoiceID,
+		Date:       d.InvoiceDate,
+		Amount:     d.InvoiceTotal,
+		VAT:        d.VATRate,
 		Comment:    comment(d),
 		Categories: categories(d),
 	}
@@ -29,8 +29,8 @@ func belegData(d *docintel.Document) belegmanager.BelegData {
 
 func categories(d *docintel.Document) []string {
 	var names []string
-	for _, field := range []string{docintel.FieldCustomerName, docintel.FieldVendorName} {
-		if name := d.ContentCommaSeparated(field); name != "" {
+	for _, content := range []string{d.CustomerName, d.VendorName} {
+		if name := commaSeparated(content); name != "" {
 			names = append(names, name)
 		}
 	}
@@ -38,20 +38,23 @@ func categories(d *docintel.Document) []string {
 	return names
 }
 
+func commaSeparated(s string) string {
+	return strings.TrimRight(strings.ReplaceAll(s, "\n", ", "), ", ")
+}
+
+func oneLine(s string) string {
+	return strings.ReplaceAll(s, "\n", " ")
+}
+
 func comment(d *docintel.Document) string {
-	items := d.Fields[docintel.FieldItems].ValueArray
-	itemNamesTextBlock := ""
-	if items != nil {
-		names := make([]string, len(*items))
-		for n, item := range *items {
-			itemDescription := item.ValueObject[docintel.FieldDescription].Content
-			names[n] = "- " + strings.ReplaceAll(itemDescription, "\n", " ")
-		}
-		itemNamesTextBlock = strings.Join(names, "\n")
+	names := make([]string, len(d.ItemDescriptions))
+	for n, description := range d.ItemDescriptions {
+		names[n] = "- " + oneLine(description)
 	}
+	itemNamesTextBlock := strings.Join(names, "\n")
 
 	confidenceText := "-"
-	if grossConfidence := d.InvoiceTotalConfidence(); grossConfidence != nil {
+	if grossConfidence := d.InvoiceTotalConfidence; grossConfidence != nil {
 		confidenceText = fmt.Sprintf("%.2f", *grossConfidence)
 	}
 
@@ -59,17 +62,15 @@ func comment(d *docintel.Document) string {
 }
 
 func invoiceName(d *docintel.Document) string {
-	vendorName := strings.ReplaceAll(d.Content(docintel.FieldVendorName), "\n", " ")
-	customerName := strings.ReplaceAll(d.Content(docintel.FieldCustomerName), "\n", " ")
+	vendorName := oneLine(d.VendorName)
+	customerName := oneLine(d.CustomerName)
 
-	items := d.Fields[docintel.FieldItems].ValueArray
-	if items != nil && len(*items) == 1 {
-		itemDescription := (*items)[0].ValueObject[docintel.FieldDescription].Content
-		itemContent := truncateRunes(strings.ReplaceAll(itemDescription, "\n", " "), maxInvoiceNameItemRunes)
+	if len(d.ItemDescriptions) == 1 {
+		itemContent := truncateRunes(oneLine(d.ItemDescriptions[0]), maxInvoiceNameItemRunes)
 		return fmt.Sprintf("%s from %s to %s", itemContent, vendorName, customerName)
 	}
 
-	return fmt.Sprintf("Invoice %s from %s to %s", d.Content(docintel.FieldInvoiceID), vendorName, customerName)
+	return fmt.Sprintf("Invoice %s from %s to %s", d.InvoiceID, vendorName, customerName)
 }
 
 func truncateRunes(s string, maxRunes int) string {

@@ -24,9 +24,9 @@ flowchart LR
 |-------------------------|---------------------------------------------------------------------------------------------------|
 | `main`                  | Signal context (Ctrl-C, SIGTERM); build info from `-ldflags -X` or `debug.ReadBuildInfo`.         |
 | `internal/cli`          | Cobra command, flags, environment and `.env`, default paths per OS, logger, `runImport`, exit codes. |
-| `internal/docintel`     | REST client for the `prebuilt-invoice` model ([ADR 0001](adr/0001-raw-rest-client-for-document-intelligence.md)); result types and field accessors. |
+| `internal/docintel`     | REST client for the `prebuilt-invoice` model ([ADR 0001](adr/0001-raw-rest-client-for-document-intelligence.md)); decodes the result into a typed `Document` with the invoice fields as recognized. |
 | `internal/belegmanager` | `Store`, safe for concurrent use: open, validate, backup, pruning, re-import lookup and the import of a Beleg with asset, categories and links in one transaction (file compensation); test helpers in `bmtest`. |
-| `internal/importer`     | Worker pool over an `Analyzer` (the Azure boundary) and the `Store`; document rules (invoices only, the first per file); invoice → `BelegData` mapping; CSV import log. |
+| `internal/importer`     | Worker pool over an `Analyzer` (the Azure boundary) and the `Store`; document rules (invoices only, the first per file); invoice → `BelegData` mapping (formatting of names, categories and comment); CSV import log. |
 | `internal/logctx`       | Carries the `*slog.Logger` in the `context.Context`.                                              |
 
 - `docintel` and `belegmanager` do not know each other; `importer` connects them and is tested with

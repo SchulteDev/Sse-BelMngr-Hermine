@@ -41,7 +41,7 @@ func WriteLogFile(dir string, t time.Time, results []Result) (string, error) {
 }
 
 func WriteLog(w io.Writer, results []Result) error {
-	header := []string{"OriginalPath", "BelegID", "BelegName", "BelegDate", docintel.FieldInvoiceTotal, "InvoiceTotalConfidence", "VatRate", "Status", "Error"}
+	header := []string{"OriginalPath", "BelegID", "BelegName", "BelegDate", "InvoiceTotal", "InvoiceTotalConfidence", "VatRate", "Status", "Error"}
 	rows := make([][]string, len(results))
 	for i, result := range results {
 		rows[i] = result.csvLogRow()
@@ -92,8 +92,8 @@ func documentToCsvLog(d *docintel.Document) []string {
 	}
 
 	return []string{
-		formatFloat(d.InvoiceTotalConfidence()),
-		formatFloat(d.VATRate()),
+		formatFloat(d.InvoiceTotalConfidence),
+		formatFloat(d.VATRate),
 	}
 }
 

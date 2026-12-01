@@ -59,13 +59,8 @@ func TestWriteLog(t *testing.T) {
 	results := []Result{
 		{File: testFile, Err: errors.New(`analysis failed: "quoted", with comma`)},
 		{
-			File: "b.pdf",
-			Document: &docintel.Document{Fields: map[string]docintel.Field{
-				docintel.FieldInvoiceTotal: {Confidence: 0.951},
-				docintel.FieldTaxDetails: {ValueArray: &[]docintel.FieldItem{
-					{ValueObject: map[string]docintel.Field{docintel.FieldRate: {Content: "19 %"}}},
-				}},
-			}},
+			File:     "b.pdf",
+			Document: &docintel.Document{InvoiceTotalConfidence: new(0.951), VATRate: new(19.0)},
 			Beleg: &belegmanager.Beleg{
 				ID:        7,
 				Name:      "Invoice, with comma",
