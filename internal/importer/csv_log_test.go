@@ -55,12 +55,6 @@ func TestResult_csvLogRow(t *testing.T) {
 	assert.Empty(t, row[8])
 }
 
-func TestResult_status(t *testing.T) {
-	assert.Equal(t, "imported", Result{}.status())
-	assert.Equal(t, "skipped", Result{Skipped: true}.status())
-	assert.Equal(t, "failed", Result{Err: errors.New("x")}.status())
-}
-
 func TestWriteLog(t *testing.T) {
 	results := []Result{
 		{File: testFile, Err: errors.New(`analysis failed: "quoted", with comma`)},

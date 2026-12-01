@@ -33,7 +33,8 @@ When you run the binary yourself, always pass `--beleg-manager-data-directory` p
 - **Never use real BelegManager data** in tests, fixtures, issues or pull requests: it contains tax
   receipts and personal data.
 - Database tests use `internal/belegmanager/testdata/BelegManager_empty.db4`, an empty database
-  with the supported schema (version 22003). Tests copy it into `t.TempDir()` and work on the copy;
+  with the supported schema (version 22003). Tests copy it into `t.TempDir()` and work on the copy
+  (helpers for all packages' tests: `internal/belegmanager/bmtest`);
   never modify the fixture or write into `testdata/`.
 - `TestClient_Analyze_live` in `internal/docintel` calls the real Azure service and is skipped
   unless `DI_ENDPOINT` and `DI_KEY` are set in the environment (each run is billed to that

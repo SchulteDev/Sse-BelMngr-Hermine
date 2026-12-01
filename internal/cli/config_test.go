@@ -54,10 +54,9 @@ func executeForConfig(t *testing.T, args ...string) (Config, error) {
 
 func TestConfig_precedence(t *testing.T) {
 	dataDir := isolateEnvironment(t)
-	requiredFlags := []string{"--di-key", "k", "--di-endpoint", "e", "--beleg-manager-data-directory", dataDir}
 
 	t.Run("default", func(t *testing.T) {
-		cfg, err := executeForConfig(t, requiredFlags...)
+		cfg, err := executeForConfig(t, requiredArgs(dataDir)...)
 
 		require.NoError(t, err)
 		assert.Equal(t, defaultConcurrency, cfg.Concurrency)
@@ -99,8 +98,8 @@ func TestConfig_precedence(t *testing.T) {
 		t.Setenv("CONCURRENCY", "5")
 		t.Setenv("KEEP_BACKUPS", "4")
 
-		cfg, err := executeForConfig(t, "--di-key", "key-from-flag", "--di-endpoint", "e",
-			"--beleg-manager-data-directory", dataDir, "--concurrency", "6", "-l", "trace")
+		cfg, err := executeForConfig(t, append(requiredArgs(dataDir),
+			"--di-key", "key-from-flag", "--concurrency", "6", "-l", "trace")...)
 
 		require.NoError(t, err)
 		assert.Equal(t, "key-from-flag", cfg.DIKey)
@@ -112,7 +111,7 @@ func TestConfig_precedence(t *testing.T) {
 	t.Run("empty environment variable counts as not set", func(t *testing.T) {
 		t.Setenv("CONCURRENCY", "")
 
-		cfg, err := executeForConfig(t, requiredFlags...)
+		cfg, err := executeForConfig(t, requiredArgs(dataDir)...)
 
 		require.NoError(t, err)
 		assert.Equal(t, defaultConcurrency, cfg.Concurrency)
@@ -145,7 +144,7 @@ func TestConfig_invalidEnvironmentValues(t *testing.T) {
 	t.Setenv("CONCURRENCY", "many")
 	t.Setenv("DI_TIMEOUT", "soon")
 
-	_, err := executeForConfig(t, "--di-key", "k", "--di-endpoint", "e", "--beleg-manager-data-directory", dataDir)
+	_, err := executeForConfig(t, requiredArgs(dataDir)...)
 
 	require.ErrorContains(t, err, `environment variable CONCURRENCY: invalid argument "many" for "--concurrency"`)
 	require.ErrorContains(t, err, `environment variable DI_TIMEOUT: invalid argument "soon" for "--di-timeout"`)
@@ -156,7 +155,7 @@ func TestConfig_unrelatedEnvironmentVariablesAreIgnored(t *testing.T) {
 	t.Setenv("HELP", "yes")
 	t.Setenv("VERSION", "1.2.3")
 
-	_, err := executeForConfig(t, "--di-key", "k", "--di-endpoint", "e", "--beleg-manager-data-directory", dataDir)
+	_, err := executeForConfig(t, requiredArgs(dataDir)...)
 
 	require.NoError(t, err)
 }
@@ -185,13 +184,13 @@ func TestConfig_missingRequiredFlags(t *testing.T) {
 func TestConfig_validation(t *testing.T) {
 	dataDir := isolateEnvironment(t)
 
-	_, err := executeForConfig(t, "--di-key", "k", "--di-endpoint", "e", "--beleg-manager-data-directory", dataDir,
-		"--concurrency", "0", "--di-timeout", "0s", "--keep-backups", "-1")
+	_, err := executeForConfig(t, append(requiredArgs(dataDir),
+		"--concurrency", "0", "--di-timeout", "0s", "--keep-backups", "-1")...)
 	require.ErrorContains(t, err, "--concurrency must be at least 1")
 	require.ErrorContains(t, err, "--di-timeout must be positive")
 	require.ErrorContains(t, err, "--keep-backups must not be negative")
 
-	_, err = executeForConfig(t, "--di-key", "k", "--di-endpoint", "e", "--beleg-manager-data-directory", t.TempDir())
+	_, err = executeForConfig(t, requiredArgs(t.TempDir())...)
 	require.ErrorContains(t, err, "BelegManager database file")
 }
 

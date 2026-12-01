@@ -35,7 +35,7 @@ func Test_exitCode_ofRootCommand(t *testing.T) {
 	cmd := newRootCommand(BuildInfo{}, func(context.Context, *cobra.Command, Config) error {
 		return fmt.Errorf("%w: 1 of 1 documents failed", errImportFailures)
 	})
-	cmd.SetArgs([]string{"--di-key", "k", "--di-endpoint", "e", "--beleg-manager-data-directory", dataDir})
+	cmd.SetArgs(requiredArgs(dataDir))
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 

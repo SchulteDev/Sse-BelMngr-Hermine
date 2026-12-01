@@ -6,12 +6,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager/bmtest"
 )
 
 var errInjected = errors.New("injected database failure")
@@ -86,10 +87,10 @@ func TestTx_databaseFailureLeavesNothingBehind(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			for succeeding := 0; ; succeeding++ {
 				dataDir := t.TempDir()
-				copyDatabaseFixture(t, dataDir)
+				bmtest.CopyEmptyDatabase(t, dataDir)
 				store := openStore(t, dataDir)
 				unassigned := scenario.given(t, store)
-				tablesBefore, filesBefore := dumpBmDocTables(t, store), dataDirFileNames(t, dataDir)
+				tablesBefore, filesBefore := bmtest.DumpBmDocTables(t, store.db), bmtest.DataDirFiles(t, dataDir)
 
 				calls, err := importWithFailingDatabase(t, store, writeFileToImport(t, content), unassigned, succeeding)
 				if err == nil {
@@ -99,8 +100,8 @@ func TestTx_databaseFailureLeavesNothingBehind(t *testing.T) {
 				}
 
 				require.ErrorIs(t, err, errInjected, "after %d successful calls", succeeding)
-				assert.Equal(t, tablesBefore, dumpBmDocTables(t, store), "after %d successful calls", succeeding)
-				assert.Equal(t, filesBefore, dataDirFileNames(t, dataDir), "after %d successful calls", succeeding)
+				assert.Equal(t, tablesBefore, bmtest.DumpBmDocTables(t, store.db), "after %d successful calls", succeeding)
+				assert.Equal(t, filesBefore, bmtest.DataDirFiles(t, dataDir), "after %d successful calls", succeeding)
 			}
 		})
 	}
@@ -132,7 +133,7 @@ func importWithFailingDatabase(t *testing.T, store *Store, filePath string, unas
 
 func TestStore_FindImported_databaseFailure(t *testing.T) {
 	dataDir := t.TempDir()
-	copyDatabaseFixture(t, dataDir)
+	bmtest.CopyEmptyDatabase(t, dataDir)
 	store := openStore(t, dataDir)
 	filePath := writeFileToImport(t, "invoice content")
 	_, importErr := importInTx(t, store, filePath, testBelegData())
@@ -147,53 +148,9 @@ func TestStore_FindImported_databaseFailure(t *testing.T) {
 	assert.Nil(t, unassigned)
 }
 
-// dumpBmDocTables returns all rows of the BmDoc_* tables written by imports.
-func dumpBmDocTables(t *testing.T, store *Store) map[string][]map[string]any {
-	t.Helper()
-
-	dump := make(map[string][]map[string]any)
-	for _, table := range []string{"BmDoc_Asset", "BmDoc_Beleg", "BmDoc_Kategorie", "BmDoc_LinkTable"} {
-		dump[table] = dumpTable(t, store, table)
-	}
-
-	return dump
-}
-
-func dumpTable(t *testing.T, store *Store, table string) []map[string]any {
-	t.Helper()
-
-	rows, queryErr := store.db.QueryxContext(t.Context(), "SELECT * FROM "+table+" ORDER BY id")
-	require.NoError(t, queryErr)
-	defer func() { assert.NoError(t, rows.Close()) }()
-	var dump []map[string]any
-	for rows.Next() {
-		row := make(map[string]any)
-		require.NoError(t, rows.MapScan(row))
-		dump = append(dump, row)
-	}
-	require.NoError(t, rows.Err())
-
-	return dump
-}
-
-// dataDirFileNames returns the sorted names of the files in dataDir.
-func dataDirFileNames(t *testing.T, dataDir string) []string {
-	t.Helper()
-
-	entries, readDirErr := os.ReadDir(dataDir)
-	require.NoError(t, readDirErr)
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		names = append(names, entry.Name())
-	}
-	slices.Sort(names)
-
-	return names
-}
-
 func TestStore_Backup_failure(t *testing.T) {
 	dataDir := t.TempDir()
-	copyDatabaseFixture(t, dataDir)
+	bmtest.CopyEmptyDatabase(t, dataDir)
 	store := openStore(t, dataDir)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -203,7 +160,7 @@ func TestStore_Backup_failure(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	require.ErrorContains(t, err, "failed to back up BelegManager database")
 	assert.Empty(t, backupPath)
-	assert.Equal(t, []string{DatabaseFileName}, dataDirFileNames(t, dataDir))
+	assert.Equal(t, []string{DatabaseFileName}, bmtest.DataDirFiles(t, dataDir))
 }
 
 func TestStore_PruneBackups_failures(t *testing.T) {
@@ -228,13 +185,13 @@ func TestStore_PruneBackups_failures(t *testing.T) {
 		err := store.PruneBackups(t.Context(), 1)
 
 		require.ErrorContains(t, err, "failed to remove old backup")
-		assert.Equal(t, backups, dataDirFileNames(t, dataDir))
+		assert.Equal(t, backups, bmtest.DataDirFiles(t, dataDir))
 	})
 }
 
 func TestStore_Begin_canceled(t *testing.T) {
 	dataDir := t.TempDir()
-	copyDatabaseFixture(t, dataDir)
+	bmtest.CopyEmptyDatabase(t, dataDir)
 	store := openStore(t, dataDir)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -247,7 +204,7 @@ func TestStore_Begin_canceled(t *testing.T) {
 
 func TestTx_Commit_afterRollback(t *testing.T) {
 	dataDir := t.TempDir()
-	copyDatabaseFixture(t, dataDir)
+	bmtest.CopyEmptyDatabase(t, dataDir)
 	store := openStore(t, dataDir)
 	tx, beginErr := store.Begin(t.Context())
 	require.NoError(t, beginErr)
@@ -259,7 +216,7 @@ func TestTx_Commit_afterRollback(t *testing.T) {
 
 func TestTx_Rollback_reportsCopiesItCannotRemove(t *testing.T) {
 	dataDir := t.TempDir()
-	copyDatabaseFixture(t, dataDir)
+	bmtest.CopyEmptyDatabase(t, dataDir)
 	store := openStore(t, dataDir)
 	tx, beginErr := store.Begin(t.Context())
 	require.NoError(t, beginErr)
@@ -271,7 +228,7 @@ func TestTx_Rollback_reportsCopiesItCannotRemove(t *testing.T) {
 
 	require.ErrorIs(t, err, os.ErrNotExist)
 	require.ErrorContains(t, err, "failed to remove copied file")
-	assert.Empty(t, dumpBmDocTables(t, store)["BmDoc_Beleg"], "the database is rolled back nevertheless")
+	assert.Empty(t, bmtest.DumpBmDocTables(t, store.db)["BmDoc_Beleg"], "the database is rolled back nevertheless")
 }
 
 func Test_sameContent_existingFileNotAccessible(t *testing.T) {

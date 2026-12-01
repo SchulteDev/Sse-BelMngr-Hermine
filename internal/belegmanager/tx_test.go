@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager/bmtest"
 )
 
 const (
@@ -35,10 +37,7 @@ func testBelegData() BelegData {
 func writeFileToImport(t *testing.T, content string) string {
 	t.Helper()
 
-	filePath := filepath.Join(t.TempDir(), testFileName)
-	require.NoError(t, os.WriteFile(filePath, []byte(content), 0o600))
-
-	return filePath
+	return bmtest.WriteFile(t, t.TempDir(), testFileName, content)
 }
 
 // importInTx imports filePath with data like the importer does (linked to the unassigned asset FindImported returns)
@@ -68,7 +67,7 @@ func importInTx(t *testing.T, store *Store, filePath string, data BelegData) (*B
 
 func TestTx_CreateBeleg(t *testing.T) {
 	dataDir := t.TempDir()
-	copyDatabaseFixture(t, dataDir)
+	bmtest.CopyEmptyDatabase(t, dataDir)
 	store := openStore(t, dataDir)
 	filePath := writeFileToImport(t, "invoice content")
 
@@ -80,7 +79,7 @@ func TestTx_CreateBeleg(t *testing.T) {
 
 func TestTx_sameNameAndSizeButDifferentContentCreatesNewBeleg(t *testing.T) {
 	dataDir := t.TempDir()
-	copyDatabaseFixture(t, dataDir)
+	bmtest.CopyEmptyDatabase(t, dataDir)
 	store := openStore(t, dataDir)
 	store.now = func() time.Time { return time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC) }
 
@@ -101,7 +100,7 @@ func TestTx_sameNameAndSizeButDifferentContentCreatesNewBeleg(t *testing.T) {
 func TestTx_rollbackOnError(t *testing.T) {
 	// given
 	dataDir := t.TempDir()
-	copyDatabaseFixture(t, dataDir)
+	bmtest.CopyEmptyDatabase(t, dataDir)
 	store := openStore(t, dataDir)
 	filePath := writeFileToImport(t, "invoice content")
 
@@ -109,7 +108,7 @@ func TestTx_rollbackOnError(t *testing.T) {
 		_, insertErr := store.db.ExecContext(t.Context(), insertBmDocCategoryQuery, newBmDocUUID(), testVendorContoso, 1, 0, testInvoiceDate, testInvoiceDate, 1, 1, 0)
 		require.NoError(t, insertErr)
 	}
-	rowCountsBefore := countBmDocRows(t, store)
+	tablesBefore := bmtest.DumpBmDocTables(t, store.db)
 
 	// when
 	beleg, importErr := importInTx(t, store, filePath, testBelegData())
@@ -117,13 +116,13 @@ func TestTx_rollbackOnError(t *testing.T) {
 	// then
 	require.ErrorContains(t, importErr, "exists more than once")
 	assert.Nil(t, beleg)
-	assert.Equal(t, rowCountsBefore, countBmDocRows(t, store), "transaction must be rolled back")
+	assert.Equal(t, tablesBefore, bmtest.DumpBmDocTables(t, store.db), "transaction must be rolled back")
 	assert.NoFileExists(t, filepath.Join(dataDir, testFileName), "copied file must be removed again")
 }
 
 func TestTx_rollbackAfterCommitKeepsFile(t *testing.T) {
 	dataDir := t.TempDir()
-	copyDatabaseFixture(t, dataDir)
+	bmtest.CopyEmptyDatabase(t, dataDir)
 	store := openStore(t, dataDir)
 
 	tx, beginErr := store.Begin(t.Context())
@@ -134,19 +133,6 @@ func TestTx_rollbackAfterCommitKeepsFile(t *testing.T) {
 
 	require.NoError(t, tx.Rollback())
 	assert.FileExists(t, filepath.Join(dataDir, testFileName))
-}
-
-func countBmDocRows(t *testing.T, store *Store) map[string]int {
-	t.Helper()
-
-	counts := make(map[string]int)
-	for _, table := range []string{"BmDoc_Asset", "BmDoc_Beleg", "BmDoc_Kategorie", "BmDoc_LinkTable"} {
-		var count int
-		require.NoError(t, store.db.GetContext(t.Context(), &count, "SELECT COUNT(*) FROM "+table))
-		counts[table] = count
-	}
-
-	return counts
 }
 
 func assertBelegCreated(t *testing.T, store *Store, importedBeleg *Beleg, pathOfFileToImport string) {
@@ -240,7 +226,7 @@ func Test_hashFile(t *testing.T) {
 
 func TestTx_reimportOfUnassignedAssetCreatesBelegForIt(t *testing.T) {
 	dataDir := t.TempDir()
-	copyDatabaseFixture(t, dataDir)
+	bmtest.CopyEmptyDatabase(t, dataDir)
 	store := openStore(t, dataDir)
 	assetUUID := insertUnassignedAsset(t, store, testFileName)
 
@@ -250,8 +236,8 @@ func TestTx_reimportOfUnassignedAssetCreatesBelegForIt(t *testing.T) {
 	// then a Beleg is created and linked to the existing asset, the file is not copied again
 	require.NoError(t, importErr)
 	assert.Contains(t, sourceUUIDs(linksToBeleg(t, store, beleg)), assetUUID)
-	assert.Len(t, dumpBmDocTables(t, store)["BmDoc_Asset"], 1)
-	assert.ElementsMatch(t, []string{DatabaseFileName, testFileName}, dataDirFileNames(t, dataDir))
+	assert.Len(t, bmtest.DumpBmDocTables(t, store.db)["BmDoc_Asset"], 1)
+	assert.ElementsMatch(t, []string{DatabaseFileName, testFileName}, bmtest.DataDirFiles(t, dataDir))
 }
 
 // insertUnassignedAsset stores "invoice content" as internalPath in the data directory and inserts a BmDoc_Asset
@@ -259,7 +245,7 @@ func TestTx_reimportOfUnassignedAssetCreatesBelegForIt(t *testing.T) {
 func insertUnassignedAsset(t *testing.T, store *Store, internalPath string) string {
 	t.Helper()
 
-	require.NoError(t, os.WriteFile(filepath.Join(store.DataDir(), internalPath), []byte("invoice content"), 0o600))
+	bmtest.WriteFile(t, store.DataDir(), internalPath, "invoice content")
 	assetUUID := newBmDocUUID()
 	_, insertErr := store.db.ExecContext(t.Context(), insertBmDocAssetQuery,
 		assetUUID, testFileName, 4, 0, testInvoiceDate, testInvoiceDate, 1, 1, 0, 3, 0, internalPath, 2)
@@ -281,7 +267,7 @@ func TestStore_FindImported(t *testing.T) {
 	newStore := func(t *testing.T) *Store {
 		t.Helper()
 		dataDir := t.TempDir()
-		copyDatabaseFixture(t, dataDir)
+		bmtest.CopyEmptyDatabase(t, dataDir)
 
 		return openStore(t, dataDir)
 	}

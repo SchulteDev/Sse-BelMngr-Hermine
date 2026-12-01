@@ -2,6 +2,9 @@
 # Efficacy = killed / (killed + lived); mutant coverage = (killed + lived) / all mutants.
 # Thresholds are set just below the current values (ratchet: raise them, never lower them to get green).
 unleash:
+  # Test helpers (test code in a package of its own), not code under test.
+  exclude-files:
+    - ^internal/belegmanager/bmtest/
   threshold:
     efficacy: 95
     mutant-coverage: 95

@@ -3,7 +3,6 @@ package importer
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,20 +15,21 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager"
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager/bmtest"
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/docintel"
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
 const (
-	docintelTestDataDir     = "../docintel/testdata"
-	belegManagerTestDataDir = "../belegmanager/testdata"
-	invoiceExampleFileName  = "Azure DI example english invoice.png"
-	testFile                = "a.pdf"
-	testVendor              = "Vendor"
+	docintelTestDataDir    = "../docintel/testdata"
+	invoiceExampleFileName = "Azure DI example english invoice.png"
+	testFile               = "a.pdf"
+	testVendor             = "Vendor"
 )
 
 // analyzerFunc adapts a function to Analyzer.
@@ -58,11 +58,11 @@ func staticAnalyzer(result *docintel.AnalyzeResult) analyzerFunc {
 	return func(context.Context, string) (*docintel.AnalyzeResult, error) { return result, nil }
 }
 
-// countingAnalyzer returns result for every file and counts the calls.
-func countingAnalyzer(result *docintel.AnalyzeResult, calls *atomic.Int32) analyzerFunc {
-	return func(context.Context, string) (*docintel.AnalyzeResult, error) {
+// countingAnalyzer passes every call on to analyzer and counts the calls.
+func countingAnalyzer(analyzer analyzerFunc, calls *atomic.Int32) analyzerFunc {
+	return func(ctx context.Context, filePath string) (*docintel.AnalyzeResult, error) {
 		calls.Add(1)
-		return result, nil
+		return analyzer(ctx, filePath)
 	}
 }
 
@@ -87,11 +87,8 @@ func invoiceResult(docTypes ...string) *docintel.AnalyzeResult {
 func openBelegManagerStore(t *testing.T) *belegmanager.Store {
 	t.Helper()
 
-	content, readErr := os.ReadFile(filepath.Join(belegManagerTestDataDir, "BelegManager_empty.db4"))
-	require.NoError(t, readErr)
 	dataDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dataDir, belegmanager.DatabaseFileName), content, 0o600))
-
+	bmtest.CopyEmptyDatabase(t, dataDir)
 	store, openErr := belegmanager.Open(t.Context(), dataDir)
 	require.NoError(t, openErr)
 	t.Cleanup(func() { assert.NoError(t, store.Close()) })
@@ -100,18 +97,14 @@ func openBelegManagerStore(t *testing.T) *belegmanager.Store {
 }
 
 // openDatabase opens a second connection to the database of store, for setting up and checking its contents.
-func openDatabase(t *testing.T, store *belegmanager.Store) *sql.DB {
+func openDatabase(t *testing.T, store *belegmanager.Store) *sqlx.DB {
 	t.Helper()
 
-	db, openErr := sql.Open("sqlite", "file:"+filepath.Join(store.DataDir(), belegmanager.DatabaseFileName))
-	require.NoError(t, openErr)
-	t.Cleanup(func() { assert.NoError(t, db.Close()) })
-
-	return db
+	return bmtest.OpenDB(t, store.DataDir())
 }
 
 // countRows returns the number of rows in table.
-func countRows(t *testing.T, db *sql.DB, table string) int {
+func countRows(t *testing.T, db *sqlx.DB, table string) int {
 	t.Helper()
 
 	var count int
@@ -121,7 +114,7 @@ func countRows(t *testing.T, db *sql.DB, table string) int {
 }
 
 // linkedCategories returns the names of the categories linked to beleg.
-func linkedCategories(t *testing.T, db *sql.DB, beleg *belegmanager.Beleg) []string {
+func linkedCategories(t *testing.T, db *sqlx.DB, beleg *belegmanager.Beleg) []string {
 	t.Helper()
 
 	rows, queryErr := db.QueryContext(t.Context(),
@@ -144,10 +137,7 @@ func linkedCategories(t *testing.T, db *sql.DB, beleg *belegmanager.Beleg) []str
 func writeInputFile(t *testing.T, name, content string) string {
 	t.Helper()
 
-	filePath := filepath.Join(t.TempDir(), name)
-	require.NoError(t, os.WriteFile(filePath, []byte(content), 0o600))
-
-	return filePath
+	return bmtest.WriteFile(t, t.TempDir(), name, content)
 }
 
 // TestImporter_Run_belegManager imports the example invoice into the empty BelegManager database twice:
@@ -157,12 +147,7 @@ func TestImporter_Run_belegManager(t *testing.T) {
 	db := openDatabase(t, store)
 	invoiceFilePath := filepath.Join(docintelTestDataDir, invoiceExampleFileName)
 	var analyzeCalls atomic.Int32
-	analyzer := fixtureAnalyzer(t)
-	countingFixtureAnalyzer := analyzerFunc(func(ctx context.Context, filePath string) (*docintel.AnalyzeResult, error) {
-		analyzeCalls.Add(1)
-		return analyzer(ctx, filePath)
-	})
-	im := New(countingFixtureAnalyzer, store, 2)
+	im := New(countingAnalyzer(fixtureAnalyzer(t), &analyzeCalls), store, 2)
 
 	for run := range 2 {
 		results := im.Run(t.Context(), []string{invoiceFilePath})
@@ -258,8 +243,7 @@ func TestImporter_Run_singleWriter(t *testing.T) {
 	inputDir := t.TempDir()
 	files := make([]string, fileCount)
 	for i := range files {
-		files[i] = filepath.Join(inputDir, fmt.Sprintf("invoice-%d.pdf", i))
-		require.NoError(t, os.WriteFile(files[i], fmt.Appendf(nil, "invoice %d", i), 0o600))
+		files[i] = bmtest.WriteFile(t, inputDir, fmt.Sprintf("invoice-%d.pdf", i), fmt.Sprintf("invoice %d", i))
 	}
 
 	results := New(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), store, fileCount).Run(t.Context(), files)
@@ -326,7 +310,7 @@ func TestImporter_Run_skipsAlreadyImportedFile(t *testing.T) {
 	require.NoError(t, firstResults[0].Err)
 	var analyzeCalls atomic.Int32
 
-	results := New(countingAnalyzer(invoiceResult(docintel.DocTypeInvoice), &analyzeCalls), store, 1).
+	results := New(countingAnalyzer(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), &analyzeCalls), store, 1).
 		Run(t.Context(), []string{importedFile, newFile})
 
 	require.Len(t, results, 2)
@@ -342,7 +326,7 @@ func TestImporter_Run_skipsAlreadyImportedFile(t *testing.T) {
 func TestImporter_Run_linksUnassignedAsset(t *testing.T) {
 	store := openBelegManagerStore(t)
 	db := openDatabase(t, store)
-	require.NoError(t, os.WriteFile(filepath.Join(store.DataDir(), testFile), []byte("invoice"), 0o600))
+	bmtest.WriteFile(t, store.DataDir(), testFile, "invoice")
 	const assetUUID = "{00000000-0000-0000-0000-000000000002}"
 	_, insertErr := db.ExecContext(t.Context(),
 		"INSERT INTO BmDoc_Asset (uuid, name, docType, deleteState, internalPath) VALUES (?, ?, 4, 0, ?)",
@@ -368,7 +352,7 @@ func TestImporter_Run_lookupFailureFailsFile(t *testing.T) {
 	store := openBelegManagerStore(t)
 	filePath := writeInputFile(t, testFile, "invoice")
 	var analyzeCalls atomic.Int32
-	im := New(countingAnalyzer(invoiceResult(docintel.DocTypeInvoice), &analyzeCalls), store, 1)
+	im := New(countingAnalyzer(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), &analyzeCalls), store, 1)
 	require.NoError(t, im.Run(t.Context(), []string{filePath})[0].Err)
 	require.NoError(t, os.Remove(filePath))
 
@@ -423,7 +407,7 @@ func TestImporter_Run_importWaitsForTheDatabase(t *testing.T) {
 func TestImporter_Run_lookupWaitsForTheDatabase(t *testing.T) {
 	store := openBelegManagerStore(t)
 	var analyzeCalls atomic.Int32
-	im := New(countingAnalyzer(invoiceResult(docintel.DocTypeInvoice), &analyzeCalls), store, 1)
+	im := New(countingAnalyzer(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), &analyzeCalls), store, 1)
 	im.dbSem <- struct{}{} // another file holds the database
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

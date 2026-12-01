@@ -8,16 +8,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-)
 
-const emptyDatabaseFixtureFileName = "BelegManager_empty.db4"
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager/bmtest"
+)
 
 func TestOpen(t *testing.T) {
 	dataDir := t.TempDir()
-	copyDatabaseFixture(t, dataDir)
+	bmtest.CopyEmptyDatabase(t, dataDir)
 
 	store, openErr := Open(t.Context(), dataDir)
 	require.NoError(t, openErr)
@@ -39,8 +38,8 @@ func TestOpen_missingFile(t *testing.T) {
 
 func TestOpen_unsupportedVersion(t *testing.T) {
 	dataDir := t.TempDir()
-	dbFilePath := copyDatabaseFixture(t, dataDir)
-	execOnDatabaseFile(t, dbFilePath, "UPDATE Property SET propertyValue = '21000' WHERE propertyKey = 'databaseVersion'")
+	bmtest.CopyEmptyDatabase(t, dataDir)
+	execOnDatabase(t, dataDir, "UPDATE Property SET propertyValue = '21000' WHERE propertyKey = 'databaseVersion'")
 
 	store, openErr := Open(t.Context(), dataDir)
 	require.ErrorIs(t, openErr, ErrUnsupportedDBVersion)
@@ -49,8 +48,8 @@ func TestOpen_unsupportedVersion(t *testing.T) {
 
 func TestOpen_missingTables(t *testing.T) {
 	dataDir := t.TempDir()
-	dbFilePath := copyDatabaseFixture(t, dataDir)
-	execOnDatabaseFile(t, dbFilePath, "DROP TABLE BmDoc_Person")
+	bmtest.CopyEmptyDatabase(t, dataDir)
+	execOnDatabase(t, dataDir, "DROP TABLE BmDoc_Person")
 
 	store, openErr := Open(t.Context(), dataDir)
 	require.ErrorIs(t, openErr, ErrMissingTables)
@@ -69,7 +68,7 @@ func TestOpen_notADatabase(t *testing.T) {
 
 func TestOpen_notABelegManagerDatabase(t *testing.T) {
 	dataDir := t.TempDir()
-	execOnDatabaseFile(t, filepath.Join(dataDir, DatabaseFileName), "CREATE TABLE Other (id INTEGER)")
+	execOnDatabase(t, dataDir, "CREATE TABLE Other (id INTEGER)")
 
 	store, openErr := Open(t.Context(), dataDir)
 
@@ -81,7 +80,7 @@ func TestStore_Backup(t *testing.T) {
 	// A single quote in the path verifies the quoting of the VACUUM INTO target.
 	dataDir := filepath.Join(t.TempDir(), "Max's BelegManager-Daten")
 	require.NoError(t, os.Mkdir(dataDir, 0o750))
-	copyDatabaseFixture(t, dataDir)
+	bmtest.CopyEmptyDatabase(t, dataDir)
 	store := openStore(t, dataDir)
 	runAt := time.Date(2026, 12, 1, 9, 30, 15, 123456789, time.UTC)
 
@@ -155,27 +154,10 @@ func Test_newBmDocUUID(t *testing.T) {
 	require.True(t, match)
 }
 
-// copyDatabaseFixture copies the empty BelegManager database into dir and returns the copy's path.
-func copyDatabaseFixture(t *testing.T, dir string) string {
+func execOnDatabase(t *testing.T, dataDir, query string) {
 	t.Helper()
 
-	content, readErr := os.ReadFile(filepath.Join("testdata", emptyDatabaseFixtureFileName))
-	require.NoError(t, readErr)
-	copiedDBPath := filepath.Join(dir, DatabaseFileName)
-	require.NoError(t, os.WriteFile(copiedDBPath, content, 0o600))
-
-	return copiedDBPath
-}
-
-func execOnDatabaseFile(t *testing.T, dbFilePath, query string) {
-	t.Helper()
-
-	db, openErr := sqlx.Open("sqlite", "file:"+dbFilePath)
-	require.NoError(t, openErr)
-	defer func() {
-		require.NoError(t, db.Close())
-	}()
-	_, execErr := db.ExecContext(t.Context(), query)
+	_, execErr := bmtest.OpenDB(t, dataDir).ExecContext(t.Context(), query)
 	require.NoError(t, execErr)
 }
 

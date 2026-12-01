@@ -13,3 +13,5 @@ exclude:
     - ^main\.go$
     # Only compiled on Windows, so it never shows up in the Linux profile.
     - internal/cli/documents_dir_windows\.go
+    # Test helpers (test code in a package of its own, so that several packages' tests can use it).
+    - ^internal/belegmanager/bmtest/

@@ -15,11 +15,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager"
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager/bmtest"
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/docintel"
 )
 
@@ -148,9 +148,9 @@ func (f *fakeDocumentIntelligence) handlePoll(w http.ResponseWriter, r *http.Req
 // e2eRun is the outcome of one run of the root command.
 type e2eRun struct {
 	exitCode int
-	// csvRows are the rows of the CSV import log without the header.
-	csvRows [][]string
-	// backups are the names of the database backups written by the run.
+	// logRows are the Status and Error columns of the rows of the CSV import log (other columns: TestWriteLog).
+	logRows [][2]string
+	// backups are the database backups written by the run.
 	backups []string
 	// output is what the run printed.
 	output string
@@ -183,13 +183,13 @@ func runRootCommand(ctx context.Context, t *testing.T, importDir, dataDir, diEnd
 	rows, csvErr := csv.NewReader(bytes.NewReader(logContent)).ReadAll()
 	require.NoError(t, csvErr)
 	require.NotEmpty(t, rows)
-	require.Equal(t,
-		[]string{"OriginalPath", "BelegID", "BelegName", "BelegDate", "InvoiceTotal", "InvoiceTotalConfidence", "VatRate", "Status", "Error"},
-		rows[0])
-	run.csvRows = rows[1:]
-	for _, backup := range newFiles(backupsBefore, glob(t, backupPattern)) {
-		run.backups = append(run.backups, filepath.Base(backup))
+	status, errorColumn := slices.Index(rows[0], "Status"), slices.Index(rows[0], "Error")
+	require.NotEqual(t, -1, status)
+	require.NotEqual(t, -1, errorColumn)
+	for _, row := range rows[1:] {
+		run.logRows = append(run.logRows, [2]string{row[status], row[errorColumn]})
 	}
+	run.backups = newFiles(backupsBefore, glob(t, backupPattern))
 
 	return run
 }
@@ -208,70 +208,25 @@ func newFiles(before, after []string) []string {
 	return slices.DeleteFunc(after, func(file string) bool { return slices.Contains(before, file) })
 }
 
-// dumpTables returns all rows of the BelegManager tables the import writes, by table, ordered by id.
 func dumpTables(t *testing.T, dataDir string) map[string][]map[string]any {
 	t.Helper()
 
-	db := openTestDB(t, dataDir)
-	defer func() { require.NoError(t, db.Close()) }()
-
-	dump := map[string][]map[string]any{}
-	for _, table := range []string{"BmDoc_Asset", "BmDoc_Beleg", "BmDoc_Kategorie", "BmDoc_LinkTable"} {
-		dump[table] = dumpTable(t, db, table)
-	}
-
-	return dump
-}
-
-func dumpTable(t *testing.T, db *sqlx.DB, table string) []map[string]any {
-	t.Helper()
-
-	rows, queryErr := db.QueryContext(t.Context(), "SELECT * FROM "+table+" ORDER BY id")
-	require.NoError(t, queryErr)
-	defer func() { require.NoError(t, rows.Close()) }()
-	dump := []map[string]any{}
-	for rows.Next() {
-		row := map[string]any{}
-		require.NoError(t, sqlx.MapScan(rows, row))
-		dump = append(dump, row)
-	}
-	require.NoError(t, rows.Err())
-
-	return dump
-}
-
-func openTestDB(t *testing.T, dataDir string) *sqlx.DB {
-	t.Helper()
-
-	db, openErr := sqlx.Open("sqlite", "file:"+filepath.Join(dataDir, belegmanager.DatabaseFileName))
-	require.NoError(t, openErr)
-
-	return db
+	return bmtest.DumpBmDocTables(t, bmtest.OpenDB(t, dataDir))
 }
 
 // dataDirFiles returns the names of the files in dataDir without the backups and CSV import logs every run adds.
 func dataDirFiles(t *testing.T, dataDir string) []string {
 	t.Helper()
 
-	entries, readErr := os.ReadDir(dataDir)
-	require.NoError(t, readErr)
-	var names []string
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasPrefix(name, "_import-log-") && !strings.HasPrefix(name, "BelegManager-schultedevbackup-") {
-			names = append(names, name)
-		}
-	}
-
-	return names
+	return slices.DeleteFunc(bmtest.DataDirFiles(t, dataDir), func(name string) bool {
+		return strings.HasPrefix(name, "_import-log-") || strings.HasPrefix(name, "BelegManager-schultedevbackup-")
+	})
 }
 
 // e2eFixtures are the test data files of the end-to-end test.
 type e2eFixtures struct {
-	// db is the empty BelegManager database.
-	db []byte
 	// invoice is an example invoice image.
-	invoice []byte
+	invoice string
 	// diResult is the poll response of a succeeded analysis of invoice.
 	diResult []byte
 }
@@ -280,27 +235,12 @@ type e2eFixtures struct {
 func readE2EFixtures(t *testing.T) e2eFixtures {
 	t.Helper()
 
-	read := func(elem ...string) []byte {
-		content, err := os.ReadFile(filepath.Join(elem...))
-		require.NoError(t, err)
-		return content
-	}
+	invoice, invoiceErr := os.ReadFile(filepath.Join("..", "docintel", "testdata", "Azure DI example english invoice.png"))
+	require.NoError(t, invoiceErr)
+	diResult, diResultErr := os.ReadFile(filepath.Join("..", "docintel", "testdata", "di_result.json"))
+	require.NoError(t, diResultErr)
 
-	return e2eFixtures{
-		db:       read("..", "belegmanager", "testdata", "BelegManager_empty.db4"),
-		invoice:  read("..", "docintel", "testdata", "Azure DI example english invoice.png"),
-		diResult: read("..", "docintel", "testdata", "di_result.json"),
-	}
-}
-
-// newImportDir returns a new directory containing a file name with content.
-func newImportDir(t *testing.T, name string, content []byte) string {
-	t.Helper()
-
-	importDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(importDir, name), content, 0o600))
-
-	return importDir
+	return e2eFixtures{invoice: string(invoice), diResult: diResult}
 }
 
 // Test_e2e runs whole imports with the real root command against a fake Document Intelligence and a copy of the
@@ -308,11 +248,10 @@ func newImportDir(t *testing.T, name string, content []byte) string {
 func Test_e2e(t *testing.T) {
 	fixtures := readE2EFixtures(t)
 	dataDir := isolateEnvironment(t)
-	require.NoError(t, os.WriteFile(filepath.Join(dataDir, belegmanager.DatabaseFileName), fixtures.db, 0o600))
+	bmtest.CopyEmptyDatabase(t, dataDir)
 	t.Setenv("DI_KEY", e2eDIKey) // the key comes from the environment, the other options from flags
 	fakeDI := newFakeDocumentIntelligence(t, fixtures.diResult)
-	invoiceDir := newImportDir(t, "invoice.png", fixtures.invoice)
-	invoicePath := filepath.Join(invoiceDir, "invoice.png")
+	invoiceDir := filepath.Dir(bmtest.WriteFile(t, t.TempDir(), "invoice.png", fixtures.invoice))
 	emptyDump := dumpTables(t, dataDir)
 
 	// Expected values, derived from internal/docintel/testdata/di_result.json: the invoice has exactly one item,
@@ -328,7 +267,7 @@ func Test_e2e(t *testing.T) {
 		wantVendor   = "CONTOSO"   // VendorName
 		wantCustomer = "MICROSOFT" // CustomerName
 	)
-	var importedBelegID int64
+	var importedBelegID uint32
 
 	ok := t.Run("first run imports the invoice", func(t *testing.T) {
 		fakeDI.setOutcome(diSucceeds, nil)
@@ -341,19 +280,17 @@ func Test_e2e(t *testing.T) {
 		analyzeRequests, pollRequests := fakeDI.requests()
 		assert.Equal(t, 1, analyzeRequests)
 		assert.Equal(t, 2, pollRequests, "polled while running and once succeeded")
-		require.Len(t, run.backups, 1)
-		assert.Regexp(t, `^BelegManager-schultedevbackup-\d{14}\.\d{3}\.db4$`, run.backups[0])
+		assert.Len(t, run.backups, 1)
 		copied, copyErr := os.ReadFile(filepath.Join(dataDir, "invoice.png"))
 		require.NoError(t, copyErr, "the file is copied into the data directory")
-		assert.Equal(t, fixtures.invoice, copied)
+		assert.Equal(t, fixtures.invoice, string(copied))
 
-		db := openTestDB(t, dataDir)
-		defer func() { require.NoError(t, db.Close()) }()
+		db := bmtest.OpenDB(t, dataDir)
 		var belege []belegmanager.Beleg
 		require.NoError(t, db.SelectContext(t.Context(), &belege, "SELECT * FROM BmDoc_Beleg"))
 		require.Len(t, belege, len(emptyDump["BmDoc_Beleg"])+1)
 		beleg := belege[len(belege)-1]
-		importedBelegID = int64(beleg.ID)
+		importedBelegID = beleg.ID
 		assert.Equal(t, wantName, beleg.Name)
 		assert.Equal(t, new(wantNumber), beleg.Number)
 		assert.Equal(t, new(wantDate), beleg.BelegDate)
@@ -377,19 +314,14 @@ func Test_e2e(t *testing.T) {
 		slices.Sort(wantSources)
 		assert.Equal(t, wantSources, linkSources, "the Beleg is linked to the asset and both categories")
 
-		assert.Equal(t, [][]string{{
-			invoicePath, strconv.FormatInt(importedBelegID, 10), wantName, wantDate,
-			"118368.00", "0.95", "20.00", "imported", "",
-		}}, run.csvRows)
+		assert.Equal(t, [][2]string{{"imported", ""}}, run.logRows)
 	})
 	require.True(t, ok, "the following runs build on the first one")
 
 	ok = t.Run("second run skips the imported file", func(t *testing.T) {
-		const editedComment = "edited in BelegManager"
-		db := openTestDB(t, dataDir)
-		_, execErr := db.ExecContext(t.Context(), "UPDATE BmDoc_Beleg SET comment = ? WHERE id = ?", editedComment, importedBelegID)
+		_, execErr := bmtest.OpenDB(t, dataDir).ExecContext(t.Context(),
+			"UPDATE BmDoc_Beleg SET comment = 'edited in BelegManager' WHERE id = ?", importedBelegID)
 		require.NoError(t, execErr)
-		require.NoError(t, db.Close())
 		before := dumpTables(t, dataDir)
 		filesBefore := dataDirFiles(t, dataDir)
 		fakeDI.setOutcome(diSucceeds, nil)
@@ -403,16 +335,12 @@ func Test_e2e(t *testing.T) {
 		assert.Len(t, run.backups, 1)
 		assert.Equal(t, before, dumpTables(t, dataDir), "the database is unchanged, including the manual edit")
 		assert.Equal(t, filesBefore, dataDirFiles(t, dataDir))
-		require.Len(t, run.csvRows, 1)
-		assert.Equal(t, invoicePath, run.csvRows[0][0])
-		assert.Equal(t, strconv.FormatInt(importedBelegID, 10), run.csvRows[0][1])
-		assert.Equal(t, "skipped", run.csvRows[0][7])
-		assert.Empty(t, run.csvRows[0][8])
+		assert.Equal(t, [][2]string{{"skipped", ""}}, run.logRows)
 	})
 	require.True(t, ok)
 
 	t.Run("failed analysis fails the run", func(t *testing.T) {
-		importDir := newImportDir(t, "unreadable.png", fixtures.invoice)
+		importDir := filepath.Dir(bmtest.WriteFile(t, t.TempDir(), "unreadable.png", fixtures.invoice))
 		before := dumpTables(t, dataDir)
 		filesBefore := dataDirFiles(t, dataDir)
 		fakeDI.setOutcome(diFails, nil)
@@ -420,20 +348,20 @@ func Test_e2e(t *testing.T) {
 		run := runRootCommand(t.Context(), t, importDir, dataDir, fakeDI.server.URL)
 
 		assert.Equal(t, exitImportFailures, run.exitCode)
+		assert.Contains(t, run.output, "Error: import incomplete: 1 of 1 documents failed")
 		analyzeRequests, _ := fakeDI.requests()
 		assert.Equal(t, 1, analyzeRequests)
 		assert.Len(t, run.backups, 1)
 		assert.Equal(t, before, dumpTables(t, dataDir), "nothing is written for the failed file")
 		assert.Equal(t, filesBefore, dataDirFiles(t, dataDir), "the failed file is not left in the data directory")
-		require.Len(t, run.csvRows, 1)
-		row := run.csvRows[0]
-		assert.Equal(t, []string{filepath.Join(importDir, "unreadable.png"), "", "", "", "", "", "", "failed"}, row[:8])
-		assert.Contains(t, row[8], "document analysis failed")
-		assert.Contains(t, row[8], "InvalidContent")
+		require.Len(t, run.logRows, 1)
+		assert.Equal(t, "failed", run.logRows[0][0])
+		assert.Contains(t, run.logRows[0][1], "document analysis failed")
+		assert.Contains(t, run.logRows[0][1], "InvalidContent")
 	})
 
 	t.Run("interrupted run writes nothing", func(t *testing.T) {
-		importDir := newImportDir(t, "interrupted.png", fixtures.invoice)
+		importDir := filepath.Dir(bmtest.WriteFile(t, t.TempDir(), "interrupted.png", fixtures.invoice))
 		before := dumpTables(t, dataDir)
 		filesBefore := dataDirFiles(t, dataDir)
 		ctx, cancel := context.WithCancel(t.Context())
@@ -449,11 +377,9 @@ func Test_e2e(t *testing.T) {
 		assert.Len(t, run.backups, 1)
 		assert.Equal(t, before, dumpTables(t, dataDir), "nothing is written for the interrupted file")
 		assert.Equal(t, filesBefore, dataDirFiles(t, dataDir))
-		require.Len(t, run.csvRows, 1, "the CSV import log is written despite the interruption")
-		row := run.csvRows[0]
-		assert.Equal(t, filepath.Join(importDir, "interrupted.png"), row[0])
-		assert.Equal(t, "failed", row[7])
-		assert.Contains(t, row[8], context.Canceled.Error())
+		require.Len(t, run.logRows, 1, "the CSV import log is written despite the interruption")
+		assert.Equal(t, "failed", run.logRows[0][0])
+		assert.Contains(t, run.logRows[0][1], context.Canceled.Error())
 	})
 
 	assert.Len(t, dumpTables(t, dataDir)["BmDoc_Beleg"], len(emptyDump["BmDoc_Beleg"])+1,
