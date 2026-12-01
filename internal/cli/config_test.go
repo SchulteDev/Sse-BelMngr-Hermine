@@ -27,7 +27,7 @@ func isolateEnvironment(t *testing.T) string {
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("XDG_DOCUMENTS_DIR", "")
 	configEnvVars := []string{
-		"CONFIG", "FILES_TO_IMPORT_GLOB", "BELEG_MANAGER_DATA_DIRECTORY", "KEEP_BACKUPS",
+		"FILES_TO_IMPORT_GLOB", "BELEG_MANAGER_DATA_DIRECTORY", "KEEP_BACKUPS",
 		"DI_KEY", "DI_ENDPOINT", "CONCURRENCY", "DI_TIMEOUT", "LOG_LEVEL",
 	}
 	for _, name := range configEnvVars {
@@ -56,27 +56,12 @@ func executeForConfig(t *testing.T, args ...string) (Config, error) {
 	return resolved, cmd.ExecuteContext(t.Context())
 }
 
-func writeConfigFile(t *testing.T, content string) string {
-	t.Helper()
-
-	configFile := filepath.Join(t.TempDir(), "hermine.yaml")
-	require.NoError(t, os.WriteFile(configFile, []byte(content), 0o600))
-
-	return configFile
-}
-
 func TestConfig_precedence(t *testing.T) {
 	dataDir := isolateEnvironment(t)
-	configFile := writeConfigFile(t, `di-key: key-from-config
-di-endpoint: https://config.example
-concurrency: 3
-di-timeout: 90s
-keep-backups: 4
-log-level: debug
-beleg-manager-data-directory: `+dataDir+"\n")
+	requiredFlags := []string{"--di-key", "k", "--di-endpoint", "e", "--beleg-manager-data-directory", dataDir}
 
 	t.Run("default", func(t *testing.T) {
-		cfg, err := executeForConfig(t, "--di-key", "k", "--di-endpoint", "e", "--beleg-manager-data-directory", dataDir)
+		cfg, err := executeForConfig(t, requiredFlags...)
 
 		require.NoError(t, err)
 		assert.Equal(t, defaultConcurrency, cfg.Concurrency)
@@ -88,45 +73,123 @@ beleg-manager-data-directory: `+dataDir+"\n")
 		assert.Equal(t, filepath.Join(documentsDir, "BelegManager-Import", "**", "*.{jpg,JPG,pdf,PDF,png,PNG,tif,TIF,tiff,TIFF}"), cfg.FilesToImportGlob)
 	})
 
-	t.Run("config file over default", func(t *testing.T) {
-		cfg, err := executeForConfig(t, "--config", configFile)
-
-		require.NoError(t, err)
-		assert.Equal(t, "key-from-config", cfg.DIKey)
-		assert.Equal(t, "https://config.example", cfg.DIEndpoint)
-		assert.Equal(t, 3, cfg.Concurrency)
-		assert.Equal(t, 90*time.Second, cfg.DITimeout)
-		assert.Equal(t, 4, cfg.KeepBackups)
-		assert.Equal(t, "debug", cfg.LogLevel)
-		assert.Equal(t, dataDir, cfg.BelegManagerDataDir)
-	})
-
-	t.Run("environment over config file", func(t *testing.T) {
+	t.Run("environment over default", func(t *testing.T) {
 		t.Setenv("DI_KEY", "key-from-env")
+		t.Setenv("DI_ENDPOINT", "https://env.example")
+		t.Setenv("BELEG_MANAGER_DATA_DIRECTORY", dataDir)
+		t.Setenv("FILES_TO_IMPORT_GLOB", "/invoices/*.pdf")
 		t.Setenv("CONCURRENCY", "5")
 		t.Setenv("DI_TIMEOUT", "2m")
+		t.Setenv("KEEP_BACKUPS", "4")
+		t.Setenv("LOG_LEVEL", "debug")
 
-		cfg, err := executeForConfig(t, "-c", configFile)
+		cfg, err := executeForConfig(t)
 
 		require.NoError(t, err)
-		assert.Equal(t, "key-from-env", cfg.DIKey)
-		assert.Equal(t, "https://config.example", cfg.DIEndpoint, "not set in the environment")
-		assert.Equal(t, 5, cfg.Concurrency)
-		assert.Equal(t, 2*time.Minute, cfg.DITimeout)
+		assert.Equal(t, Config{
+			FilesToImportGlob:   "/invoices/*.pdf",
+			BelegManagerDataDir: dataDir,
+			KeepBackups:         4,
+			DIKey:               "key-from-env",
+			DIEndpoint:          "https://env.example",
+			Concurrency:         5,
+			DITimeout:           2 * time.Minute,
+			LogLevel:            "debug",
+		}, cfg)
 	})
 
 	t.Run("flag over environment", func(t *testing.T) {
 		t.Setenv("DI_KEY", "key-from-env")
 		t.Setenv("CONCURRENCY", "5")
+		t.Setenv("KEEP_BACKUPS", "4")
 
-		cfg, err := executeForConfig(t, "-c", configFile, "--di-key", "key-from-flag", "--concurrency", "6", "-l", "trace")
+		cfg, err := executeForConfig(t, "--di-key", "key-from-flag", "--di-endpoint", "e",
+			"--beleg-manager-data-directory", dataDir, "--concurrency", "6", "-l", "trace")
 
 		require.NoError(t, err)
 		assert.Equal(t, "key-from-flag", cfg.DIKey)
 		assert.Equal(t, 6, cfg.Concurrency)
 		assert.Equal(t, "trace", cfg.LogLevel)
-		assert.Equal(t, 4, cfg.KeepBackups, "from the config file")
+		assert.Equal(t, 4, cfg.KeepBackups, "not given as flag, from the environment")
 	})
+
+	t.Run("empty environment variable counts as not set", func(t *testing.T) {
+		t.Setenv("CONCURRENCY", "")
+
+		cfg, err := executeForConfig(t, requiredFlags...)
+
+		require.NoError(t, err)
+		assert.Equal(t, defaultConcurrency, cfg.Concurrency)
+	})
+}
+
+func TestConfig_dotEnv(t *testing.T) {
+	dataDir := isolateEnvironment(t)
+	dotEnv := "DI_KEY=key-from-dotenv\nDI_ENDPOINT=https://dotenv.example\nCONCURRENCY=7\n" +
+		"BELEG_MANAGER_DATA_DIRECTORY='" + dataDir + "'\n"
+	require.NoError(t, os.WriteFile(".env", []byte(dotEnv), 0o600))
+	// godotenv.Load sets the variables in the process environment; restore them after the test.
+	for _, name := range []string{"DI_KEY", "DI_ENDPOINT", "CONCURRENCY", "BELEG_MANAGER_DATA_DIRECTORY"} {
+		t.Setenv(name, "")
+		require.NoError(t, os.Unsetenv(name))
+	}
+	t.Setenv("DI_ENDPOINT", "https://env.example")
+
+	cfg, err := executeForConfig(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, "key-from-dotenv", cfg.DIKey, "loaded from .env")
+	assert.Equal(t, 7, cfg.Concurrency, "loaded from .env")
+	assert.Equal(t, dataDir, cfg.BelegManagerDataDir, "loaded from .env")
+	assert.Equal(t, "https://env.example", cfg.DIEndpoint, "already set in the environment, wins over .env")
+}
+
+func TestConfig_invalidEnvironmentValues(t *testing.T) {
+	dataDir := isolateEnvironment(t)
+	t.Setenv("CONCURRENCY", "many")
+	t.Setenv("DI_TIMEOUT", "soon")
+
+	_, err := executeForConfig(t, "--di-key", "k", "--di-endpoint", "e", "--beleg-manager-data-directory", dataDir)
+
+	require.ErrorContains(t, err, `environment variable CONCURRENCY: invalid argument "many" for "--concurrency"`)
+	require.ErrorContains(t, err, `environment variable DI_TIMEOUT: invalid argument "soon" for "--di-timeout"`)
+}
+
+func TestConfig_removedConfigFlag(t *testing.T) {
+	for _, args := range [][]string{{"--config", "hermine.yaml"}, {"-c", "hermine.yaml"}} {
+		t.Run(args[0], func(t *testing.T) {
+			dataDir := isolateEnvironment(t)
+
+			_, err := executeForConfig(t, append(args, "--di-key", "k", "--di-endpoint", "e",
+				"--beleg-manager-data-directory", dataDir)...)
+
+			require.ErrorIs(t, err, errConfigFlagRemoved)
+			require.ErrorContains(t, err, "--config is no longer supported")
+		})
+	}
+}
+
+func TestConfig_configFlagIsHidden(t *testing.T) {
+	isolateEnvironment(t)
+	cmd := NewRootCommand(BuildInfo{})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--help"})
+
+	require.NoError(t, cmd.ExecuteContext(t.Context()))
+	assert.Contains(t, out.String(), "--di-key")
+	assert.NotContains(t, out.String(), "--config")
+}
+
+func TestConfig_unrelatedEnvironmentVariablesAreIgnored(t *testing.T) {
+	dataDir := isolateEnvironment(t)
+	t.Setenv("HELP", "yes")
+	t.Setenv("VERSION", "1.2.3")
+	t.Setenv("CONFIG", "hermine.yaml")
+
+	_, err := executeForConfig(t, "--di-key", "k", "--di-endpoint", "e", "--beleg-manager-data-directory", dataDir)
+
+	require.NoError(t, err)
 }
 
 func TestConfig_requiredFlagsFromEnvironment(t *testing.T) {
@@ -150,14 +213,6 @@ func TestConfig_missingRequiredFlags(t *testing.T) {
 	require.ErrorContains(t, err, `required flag(s) "di-endpoint", "di-key" not set`)
 }
 
-func TestConfig_unreadableConfigFileIsError(t *testing.T) {
-	isolateEnvironment(t)
-
-	_, err := executeForConfig(t, "--config", filepath.Join(t.TempDir(), "does-not-exist.yaml"))
-
-	require.ErrorContains(t, err, "does-not-exist.yaml")
-}
-
 func TestConfig_validation(t *testing.T) {
 	dataDir := isolateEnvironment(t)
 
@@ -171,8 +226,7 @@ func TestConfig_validation(t *testing.T) {
 	require.ErrorContains(t, err, "BelegManager database file")
 }
 
-func Test_bindFlags_returnsInvalidValueError(t *testing.T) {
-	v := newViper()
+func Test_applyEnvironment_returnsInvalidValueError(t *testing.T) {
 	t.Setenv("HERMINE_TEST_INT_FLAG", "not-a-number")
 	t.Setenv("HERMINE_TEST_STRING_FLAG", "from-env")
 
@@ -182,11 +236,12 @@ func Test_bindFlags_returnsInvalidValueError(t *testing.T) {
 	flags.IntVar(&intValue, "hermine-test-int-flag", 1, "")
 	flags.StringVar(&stringValue, "hermine-test-string-flag", "default", "")
 
-	err := bindFlags(v, flags)
+	err := applyEnvironment(flags)
 
-	require.ErrorContains(t, err, "hermine-test-int-flag")
+	require.ErrorContains(t, err, "HERMINE_TEST_INT_FLAG")
 	assert.Equal(t, 1, intValue)
 	assert.Equal(t, "from-env", stringValue, "valid values are still applied")
+	assert.True(t, flags.Lookup("hermine-test-string-flag").Changed, "set from the environment counts as given")
 }
 
 func Test_loadDotEnv_missingFileIsNoError(t *testing.T) {
@@ -203,16 +258,4 @@ func Test_loadDotEnv_setsEnvironment(t *testing.T) {
 
 	require.NoError(t, loadDotEnv())
 	assert.Equal(t, "from-dotenv", os.Getenv("HERMINE_TEST_DOTENV"))
-}
-
-func TestConfig_configEnvironmentVariableIsIgnored(t *testing.T) {
-	dataDir := isolateEnvironment(t)
-	t.Setenv("CONFIG", writeConfigFile(t, "di-key: key-from-file\n"))
-
-	cfg, err := executeForConfig(t, "--di-key", "key", "--di-endpoint", "https://flag.example",
-		"--beleg-manager-data-directory", dataDir)
-
-	require.NoError(t, err)
-	assert.Empty(t, cfg.ConfigFile, "CONFIG must not pretend a config file was used")
-	assert.Equal(t, "key", cfg.DIKey)
 }

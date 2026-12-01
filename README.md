@@ -42,7 +42,7 @@ sequenceDiagram
     * [Command-Line Flags](#command-line-flags)
 * [⚙️ Configuration](#%EF%B8%8F-configuration)
     * [Environment Variables](#environment-variables)
-    * [Configuration File](#configuration-file)
+    * [.env File](#env-file)
     * [Precedence](#precedence)
 * [🎯 Workflow](#-workflow)
     * [What Gets Imported](#what-gets-imported)
@@ -73,7 +73,7 @@ sequenceDiagram
   skipped without calling Azure, so it costs nothing and manual edits in BelegManager are kept.
 - **Robust Azure access**: bounded concurrency, retries with backoff honoring `Retry-After`, and a
   per-document timeout.
-- **Flexible configuration** via flags, environment variables, a `.env` file or a config file.
+- **Flexible configuration** via flags, environment variables or a `.env` file.
 - **CSV import log** with one row per document in the BelegManager data directory.
 
 ---
@@ -213,7 +213,6 @@ redirection), the XDG documents directory on Linux, `~/Documents` on macOS.
 | `--di-timeout`                   |       | `5m`                                                                          | Maximum duration for analyzing one document with Azure AI Document Intelligence, e.g. `90s`, `10m` |
 | `--keep-backups`                 |       | `0`                                                                           | Number of BelegManager database backups to keep, older ones are deleted (`0` keeps all backups)  |
 | `--log-level`                    | `-l`  | `info`                                                                        | Log level: `trace`, `debug`, `info`, `warn`, `error` (`fatal` and `panic` are treated as `error`) |
-| `--config`                       | `-c`  | *none*                                                                        | Config file path                                                                                  |
 | `--version`                      | `-v`  |                                                                               | Print version, commit and build date                                                              |
 | `--help`                         | `-h`  |                                                                               | Show the help, including the resolved default paths                                               |
 
@@ -226,8 +225,8 @@ e.g. `*.{pdf,PDF}`.
 
 ### Environment Variables
 
-Every flag except `--config` can also be set with an environment variable named like the flag,
-upper-cased and with `-` replaced by `_`:
+Every flag can also be set with an environment variable named like the flag, upper-cased and with
+`-` replaced by `_`:
 
 | Flag                             | Environment variable           |
 |----------------------------------|--------------------------------|
@@ -241,34 +240,32 @@ upper-cased and with `-` replaced by `_`:
 | `--log-level`                    | `LOG_LEVEL`                    |
 
 Generic names such as `LOG_LEVEL` or `CONCURRENCY` also take effect if they were set for other tools.
-A `.env` file in the **current working directory** is loaded at start. Variables already set in the
-environment are not overridden by it. The config file path can only be given with `--config`/`-c`;
-a `CONFIG` environment variable is ignored.
+An empty variable counts as not set. An invalid value (e.g. `CONCURRENCY=many`) is an error.
 
-### Configuration File
+### .env File
 
-The keys are the flag names. The format follows the file extension (YAML, JSON, TOML, …):
+To keep settings across runs, put them into a `.env` file in the **current working directory**; it
+is loaded at start. Variables already set in the environment are not overridden by it.
 
-```yaml
-# hermine.yaml
-di-endpoint: "https://<your-resource>.cognitiveservices.azure.com/"
-files-to-import-glob: "C:/Users/<you>/Documents/Rechnungen/**/*.{pdf,PDF}"
-beleg-manager-data-directory: "C:/Users/<you>/Documents/BelegManager-Daten"
-concurrency: 2
-di-timeout: "5m"
-keep-backups: 20
-log-level: "debug"
+```dotenv
+# .env
+DI_ENDPOINT=https://<your-resource>.cognitiveservices.azure.com/
+DI_KEY=<your-key>
+FILES_TO_IMPORT_GLOB=C:/Users/<you>/Documents/Rechnungen/**/*.{pdf,PDF}
+BELEG_MANAGER_DATA_DIRECTORY=C:/Users/<you>/Documents/BelegManager-Daten
+CONCURRENCY=2
+DI_TIMEOUT=5m
+KEEP_BACKUPS=20
+LOG_LEVEL=debug
 ```
 
-```shell
-Sse-BelMngr-Hermine -c hermine.yaml
-```
-
-Keep `di-key` out of the config file if you can; set `DI_KEY` in the environment or in `.env`.
+Restrict access to the file, it contains the key (see [Security](#-security)). The former
+`--config`/`-c` option for YAML/JSON/TOML config files was removed in favor of `.env`; using it is
+an error.
 
 ### Precedence
 
-flag > environment variable (including `.env`) > config file > default.
+flag > environment variable (including `.env`) > default.
 
 ---
 
@@ -352,7 +349,7 @@ show the existing Beleg and no analysis values.
 
 | Situation                                                        | Behavior                                                                                       |
 |------------------------------------------------------------------|------------------------------------------------------------------------------------------------|
-| Missing required flag, invalid value, unreadable config file     | Error, exit code 1, nothing is touched                                                         |
+| Missing required flag, invalid value, removed `--config` option  | Error, exit code 1, nothing is touched                                                         |
 | `BelegManager.db4` missing, other schema version, missing tables | Error, exit code 1, nothing is written                                                         |
 | Backup fails                                                     | Error, exit code 1, nothing is imported                                                        |
 | Deleting old backups fails                                       | Warning, the run continues                                                                     |
@@ -397,7 +394,7 @@ See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 ## 🖥️ Project Structure
 
 - [`main.go`](main.go): entry point; Ctrl-C handling and build information.
-- [`internal/cli`](internal/cli): flags, configuration (flag > env > config file > default),
+- [`internal/cli`](internal/cli): flags, configuration (flag > env, also from `.env` > default),
   default paths, logging setup and the run.
 - [`internal/docintel`](internal/docintel): REST client for Azure AI Document Intelligence
   (`prebuilt-invoice`, API `2024-11-30`) with retries, plus the result types.
@@ -420,8 +417,7 @@ commit conventions, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how Her
 ## 📚 Dependencies
 
 - [Cobra](https://github.com/spf13/cobra) for the command line.
-- [Viper](https://github.com/spf13/viper) and [godotenv](https://github.com/joho/godotenv) for
-  configuration.
+- [godotenv](https://github.com/joho/godotenv) to load the `.env` file.
 - [sqlx](https://github.com/jmoiron/sqlx) with the pure-Go SQLite driver
   [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) (no cgo needed).
 - [doublestar](https://github.com/bmatcuk/doublestar) for glob patterns with `**`.

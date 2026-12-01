@@ -24,9 +24,6 @@ var errImportFailures = errors.New("import incomplete")
 // wrapping errImportFailures at the end. Files skipped as already imported are no failures.
 func runImport(ctx context.Context, cmd *cobra.Command, cfg Config) error {
 	logger := newLogger(cmd.OutOrStdout(), cfg.LogLevel)
-	if cfg.ConfigFile != "" {
-		logger.Info("Using config file", slog.String("config_file", cfg.ConfigFile))
-	}
 	ctx = logctx.With(ctx, logger)
 
 	filesToImport, globErr := doublestar.FilepathGlob(cfg.FilesToImportGlob)

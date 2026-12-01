@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/joho/godotenv"
+	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
-	"github.com/spf13/viper"
 
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager"
 )
@@ -25,9 +25,9 @@ const (
 	defaultLogLevel    = "info"
 )
 
-// Flag names; they are also the keys in the config file and, upper-cased with "-" replaced by "_",
-// the names of the environment variables.
+// Flag names; upper-cased with "-" replaced by "_", they are also the names of the environment variables.
 const (
+	// flagConfig is the removed --config option, kept hidden to fail with a clear error.
 	flagConfig              = "config"
 	flagFilesToImportGlob   = "files-to-import-glob"
 	flagBelegManagerDataDir = "beleg-manager-data-directory"
@@ -41,8 +41,6 @@ const (
 
 // Config is the resolved configuration of a run.
 type Config struct {
-	// ConfigFile is the path of the config file, empty if none is used.
-	ConfigFile string
 	// FilesToImportGlob is the glob pattern (with ** support) of the files to import.
 	FilesToImportGlob string
 	// BelegManagerDataDir is the BelegManager data directory containing BelegManager.db4.
@@ -62,6 +60,7 @@ type Config struct {
 }
 
 // registerFlags defines the flags on flags, bound to the fields of cfg.
+// The removed --config flag is registered hidden and is not bound to cfg; see errConfigFlagRemoved.
 func registerFlags(flags *pflag.FlagSet, cfg *Config, documentsDir string) {
 	/*
 		   supportedFileTypes specifies the file types which can be imported
@@ -72,7 +71,6 @@ func registerFlags(flags *pflag.FlagSet, cfg *Config, documentsDir string) {
 	supportedFileTypesAsGlob := "*.{" + strings.Join(supportedFileTypes, ",") + "}"
 	filesToImportDefaultGlob := filepath.Join(documentsDir, defaultBelegManagerImportPath, "**", supportedFileTypesAsGlob)
 
-	flags.StringVarP(&cfg.ConfigFile, flagConfig, "c", "", "Config file path")
 	flags.StringVarP(&cfg.FilesToImportGlob, flagFilesToImportGlob, "f", filesToImportDefaultGlob,
 		"Glob pattern identifying the documents to import")
 	flags.StringVar(&cfg.BelegManagerDataDir, flagBelegManagerDataDir, filepath.Join(documentsDir, "BelegManager-Daten"),
@@ -87,6 +85,9 @@ func registerFlags(flags *pflag.FlagSet, cfg *Config, documentsDir string) {
 		"Maximum duration for analyzing one document with Azure AI Document Intelligence")
 	flags.StringVarP(&cfg.LogLevel, flagLogLevel, "l", defaultLogLevel,
 		"Log level (trace, debug, info, warn, error, fatal, panic)")
+
+	flags.StringP(flagConfig, "c", "", "Removed, set the options as environment variables or in a .env file")
+	cobra.CheckErr(flags.MarkHidden(flagConfig))
 }
 
 // loadDotEnv loads a .env file from the working directory into the environment, if there is one.
@@ -99,54 +100,38 @@ func loadDotEnv() error {
 	return nil
 }
 
-// resolveConfig applies environment variables and the config file to the flags that were not set on the
-// command line, so that the precedence is flag > environment variable > config file > default.
-func resolveConfig(flags *pflag.FlagSet, configFile string) error {
-	v := newViper()
+// errConfigFlagRemoved is returned if the removed --config/-c flag is used.
+var errConfigFlagRemoved = errors.New("--config is no longer supported: " +
+	"set the options as environment variables or in a .env file in the working directory")
 
-	if configFile != "" {
-		v.SetConfigFile(configFile)
-		if err := v.ReadInConfig(); err != nil {
-			return fmt.Errorf("failed to read config file %q: %w", configFile, err)
-		}
-	}
-
-	return bindFlags(v, flags)
-}
-
-// newViper returns a viper instance reading environment variables named after the keys, e.g. DI_KEY for di-key.
-func newViper() *viper.Viper {
-	v := viper.New()
-	v.SetEnvKeyReplacer(strings.NewReplacer("-", "_"))
-	v.AutomaticEnv()
-
-	return v
-}
-
-// bindFlags sets every flag not given on the command line to the value v has for it (environment variable or
-// config file). Invalid values are reported, valid ones are applied nevertheless.
-func bindFlags(v *viper.Viper, flags *pflag.FlagSet) error {
+// applyEnvironment sets every flag not given on the command line to the value of its environment variable (the
+// flag name upper-cased with "-" replaced by "_", e.g. DI_KEY for di-key), so that the precedence is
+// flag > environment variable > default. An empty environment variable counts as not set. Setting a flag marks
+// it as changed, so required flags can be satisfied by the environment. Invalid values are reported together,
+// valid ones are applied nevertheless. Cobra's --help and --version and the removed --config are skipped, so
+// generic variables such as VERSION or CONFIG set for other tools do not interfere.
+func applyEnvironment(flags *pflag.FlagSet) error {
 	var errs []error
 	flags.VisitAll(func(f *pflag.Flag) {
-		if f.Name == flagConfig {
-			// The config file is read before binding; a CONFIG environment variable (a very generic name)
-			// or a "config" key in the file would only change the reported path, not what was read.
+		if f.Changed || f.Name == "help" || f.Name == "version" || f.Name == flagConfig {
 			return
 		}
-		if err := v.BindPFlag(f.Name, f); err != nil {
-			errs = append(errs, fmt.Errorf("failed to bind flag %q: %w", f.Name, err))
+		name := envVarName(f.Name)
+		value := os.Getenv(name)
+		if value == "" {
 			return
 		}
-
-		if !f.Changed && v.IsSet(f.Name) {
-			val := v.Get(f.Name)
-			if err := flags.Set(f.Name, fmt.Sprintf("%v", val)); err != nil {
-				errs = append(errs, fmt.Errorf("invalid value %q for %q: %w", val, f.Name, err))
-			}
+		if err := flags.Set(f.Name, value); err != nil {
+			errs = append(errs, fmt.Errorf("environment variable %s: %w", name, err))
 		}
 	})
 
 	return errors.Join(errs...)
+}
+
+// envVarName returns the name of the environment variable for the flag name, e.g. DI_KEY for di-key.
+func envVarName(flagName string) string {
+	return strings.ToUpper(strings.ReplaceAll(flagName, "-", "_"))
 }
 
 // validate checks the value ranges and that the BelegManager database exists.

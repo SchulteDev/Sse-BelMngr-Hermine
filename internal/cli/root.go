@@ -1,5 +1,5 @@
-// Package cli implements the command line interface: flags, configuration (flag > environment variable >
-// config file > default), logging setup and the import run.
+// Package cli implements the command line interface: flags, configuration (flag > environment variable,
+// also from a .env file > default), logging setup and the import run.
 package cli
 
 import (
@@ -78,10 +78,13 @@ func newRootCommand(info BuildInfo, run runFunc) *cobra.Command {
 	cobra.CheckErr(cmd.MarkFlagRequired(flagDIEndpoint))
 
 	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
+		if cmd.Flags().Changed(flagConfig) {
+			return errConfigFlagRemoved
+		}
 		if err := loadDotEnv(); err != nil {
 			cmd.PrintErrln("Warning: Error loading .env file: ", err)
 		}
-		if err := resolveConfig(cmd.Flags(), cfg.ConfigFile); err != nil {
+		if err := applyEnvironment(cmd.Flags()); err != nil {
 			return err
 		}
 

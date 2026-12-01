@@ -27,7 +27,7 @@ flowchart LR
 | Package                 | Responsibility                                                                                                   |
 |-------------------------|------------------------------------------------------------------------------------------------------------------|
 | `main`                  | `signal.NotifyContext` for Ctrl-C/SIGTERM, build information set by GoReleaser (`-ldflags -X`) or `debug.ReadBuildInfo`. |
-| `internal/cli`          | Cobra root command, flags bound to a `Config` struct, viper for env/config file, `.env`, default paths per OS, logger, `runImport`. |
+| `internal/cli`          | Cobra root command, flags bound to a `Config` struct, env vars applied to unset flags ([ADR 0007](adr/0007-configuration-without-viper.md)), `.env`, default paths per OS, logger, `runImport`. |
 | `internal/docintel`     | Client for the `prebuilt-invoice` model (REST API `2024-11-30`): upload, polling, retries; result types and field accessors. |
 | `internal/belegmanager` | `Store` (open, validate, `VACUUM INTO` backup, pruning) and `Tx` (create/update Beleg, asset, categories, links; file compensation). |
 | `internal/importer`     | Orchestration of an `Analyzer` (the Azure boundary) and the `belegmanager.Store`; mapping of an invoice to `BelegData`; CSV import log. |
@@ -61,8 +61,8 @@ sequenceDiagram
     CLI ->> CLI: exit code 2 if any document failed
 ```
 
-1. `PreRunE` loads `.env`, applies env vars and the config file to all flags not given on the
-   command line (flag > env > config file > default) and validates values and the database path.
+1. `PreRunE` rejects the removed `--config`, loads `.env`, applies env vars to all flags not given
+   on the command line (flag > env > default) and validates values and the database path.
 2. `runImport` globs the input files (doublestar, `**` and `{a,b}`); no files → exit 0 without
    opening the database.
 3. `belegmanager.Open` checks `Property.databaseVersion = 22003` and the six `BmDoc_*` tables
