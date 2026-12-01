@@ -23,7 +23,6 @@ import (
 )
 
 const (
-	// modelID is one of https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/model-overview.
 	modelID = "prebuilt-invoice"
 
 	APIVersion = "2024-11-30"

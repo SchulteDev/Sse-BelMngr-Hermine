@@ -4,7 +4,6 @@ import "fmt"
 
 const DocTypeInvoice = "invoice"
 
-// See https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/prebuilt/invoice.
 const (
 	FieldInvoiceTotal = "InvoiceTotal"
 	FieldVendorName   = "VendorName"
@@ -49,8 +48,7 @@ func (e *apiError) String() string {
 	return s
 }
 
-// AnalyzeResult and the types it contains model only the fields Hermine reads, see
-// https://learn.microsoft.com/en-us/rest/api/aiservices/document-models/get-analyze-result?view=rest-aiservices-v4.0%20(2024-11-30)
+// AnalyzeResult and the types it contains model only the fields Hermine reads.
 type AnalyzeResult struct {
 	Documents []Document `json:"documents"`
 }

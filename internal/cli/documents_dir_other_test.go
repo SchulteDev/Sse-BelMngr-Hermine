@@ -58,7 +58,7 @@ func Test_userDocumentsDir_withoutHome(t *testing.T) {
 
 func TestRootCommand_withoutDocumentsDir(t *testing.T) {
 	isolateEnvironment(t)
-	t.Setenv("HOME", "") // the warning about it goes to stderr
+	t.Setenv("HOME", "")
 
 	cmd := newRootCommand(BuildInfo{}, nil)
 

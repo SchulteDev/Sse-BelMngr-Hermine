@@ -236,18 +236,16 @@ func Test_e2e(t *testing.T) {
 	invoiceDir := filepath.Dir(bmtest.WriteFile(t, t.TempDir(), "invoice.png", fixtures.invoice))
 	emptyDump := dumpTables(t, dataDir)
 
-	// Expected values, derived from internal/docintel/testdata/di_result.json: the invoice has exactly one item,
-	// so the name is "<item description, newlines as spaces, truncated to 40 runes> from <vendor> to <customer>".
 	const (
 		wantName    = "MICROSOFT AND CONTONSO PARTNERSHIP PR... from CONTOSO to MICROSOFT"
-		wantNumber  = "654123"     // InvoiceId
-		wantDate    = "2023-01-15" // InvoiceDate.valueDate
-		wantAmount  = 118368.0     // InvoiceTotal.valueCurrency.amount
-		wantVAT     = 20.0         // the single TaxDetails item has Rate "20%"
+		wantNumber  = "654123"
+		wantDate    = "2023-01-15"
+		wantAmount  = 118368.0
+		wantVAT     = 20.0
 		wantComment = "- MICROSOFT AND CONTONSO PARTNERSHIP PROMOTION VIDEO PO 99881234" +
 			"\n\nInvoiceTotal confidence: 0.95"
-		wantVendor   = "CONTOSO"   // VendorName
-		wantCustomer = "MICROSOFT" // CustomerName
+		wantVendor   = "CONTOSO"
+		wantCustomer = "MICROSOFT"
 	)
 	var importedBelegID uint32
 

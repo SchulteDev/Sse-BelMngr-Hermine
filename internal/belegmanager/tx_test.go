@@ -95,7 +95,6 @@ func TestTx_sameNameAndSizeButDifferentContentCreatesNewBeleg(t *testing.T) {
 
 // TestTx_rollbackOnError fails at the vendor's category, whose name exists twice, after all other inserts.
 func TestTx_rollbackOnError(t *testing.T) {
-	// given
 	dataDir := t.TempDir()
 	bmtest.CopyEmptyDatabase(t, dataDir)
 	store := openStore(t, dataDir)
@@ -107,10 +106,8 @@ func TestTx_rollbackOnError(t *testing.T) {
 	}
 	tablesBefore := bmtest.DumpBmDocTables(t, store.db)
 
-	// when
 	beleg, importErr := importInTx(t, store, filePath, testBelegData())
 
-	// then
 	require.ErrorContains(t, importErr, "exists more than once")
 	assert.Nil(t, beleg)
 	assert.Equal(t, tablesBefore, bmtest.DumpBmDocTables(t, store.db), "transaction must be rolled back")
@@ -227,10 +224,8 @@ func TestTx_reimportOfUnassignedAssetCreatesBelegForIt(t *testing.T) {
 	store := openStore(t, dataDir)
 	assetUUID := insertUnassignedAsset(t, store, testFileName)
 
-	// when
 	beleg, importErr := importInTx(t, store, writeFileToImport(t, "invoice content"), testBelegData())
 
-	// then a Beleg is created and linked to the existing asset, the file is not copied again
 	require.NoError(t, importErr)
 	assert.Contains(t, sourceUUIDs(linksToBeleg(t, store, beleg)), assetUUID)
 	assert.Len(t, bmtest.DumpBmDocTables(t, store.db)["BmDoc_Asset"], 1)
