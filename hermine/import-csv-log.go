@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"time"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -30,7 +29,7 @@ func (pdd processingDoneData) toCsvLogRow() []string {
 }
 
 func logToCsv(belegManagerDirectory *os.File, pdds []*processingDoneData) {
-	csvLogFileName := fmt.Sprintf("_import-log-%s.csv", time.Now().Format(flatDateTime))
+	csvLogFileName := fmt.Sprintf("_import-log-%s.csv", now().Format(flatDateTime))
 	csvLogFilePath := filepath.Join(belegManagerDirectory.Name(), csvLogFileName)
 	csvLogFile, openCsvFileErr := os.Create(csvLogFilePath)
 	if openCsvFileErr != nil {

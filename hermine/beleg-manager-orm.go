@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -93,7 +92,7 @@ func (r *repository) findAssets(logger *log.Entry, belegManagerDirectory *os.Fil
 func (r *repository) createCategory(logger *log.Entry, documentFromAnalysis diDocument, fieldName string) error {
 	bmDocUUID := newBmDocUUID()
 	categoryName := documentFromAnalysis.getContentFieldCommaSeperated(fieldName)
-	now := time.Now().Format(bmDocRFC3339Milli)
+	now := now().Format(bmDocRFC3339Milli)
 	if _, err := r.q.Exec(insertBmDocCategoryQuery, bmDocUUID, categoryName, 1, 0, now, now, 1, 1, 0); err != nil {
 		logger.WithError(err).Warnf("Error when inserting %s as new BmDoc_Kategorie '%s': %s", fieldName, categoryName, err)
 		return err
@@ -113,43 +112,46 @@ func (r *repository) linkCategoryToBeleg(logger *log.Entry, analysedDocument diD
 	return nil
 }
 
-func (r *repository) createBelegWithLinkedAsset(logger *log.Entry, belegManagerDirectory *os.File, pathOfFileToImport string, documentFromAnalysis diDocument) (*bmDocBeleg, error) {
+// createBelegWithLinkedAsset copies the file to import into the BelegManager directory and creates the
+// BmDoc_Asset, BmDoc_Beleg and their link. copiedFilePath is set as soon as the file was copied, also on error,
+// so that the caller can remove it again when the transaction is rolled back.
+func (r *repository) createBelegWithLinkedAsset(logger *log.Entry, belegManagerDirectory *os.File, pathOfFileToImport string, documentFromAnalysis diDocument) (*bmDocBeleg, string, error) {
 	internalFileToImportPath, createCopyErr := copyFileIntoDirectoryIfTargetDoesNotExist(logger, pathOfFileToImport, belegManagerDirectory.Name())
 	if createCopyErr != nil {
-		return nil, createCopyErr
+		return nil, "", createCopyErr
 	}
+	copiedFilePath := filepath.Join(belegManagerDirectory.Name(), internalFileToImportPath)
 
 	fileBaseName := filepath.Base(pathOfFileToImport)
 	newAsset, createAssetErr := r.createAsset(logger, fileBaseName, internalFileToImportPath)
 	if createAssetErr != nil {
-		_ = removeFile(logger, internalFileToImportPath)
-		return nil, createAssetErr
+		return nil, copiedFilePath, createAssetErr
 	}
 	if newAsset == nil {
 		newAssetNotFoundErr := fmt.Errorf("expected new BmDoc_Asset-internalPath for %s", pathOfFileToImport)
 		logger.WithError(newAssetNotFoundErr).Warn()
-		return nil, newAssetNotFoundErr
+		return nil, copiedFilePath, newAssetNotFoundErr
 	}
 
 	beleg, createBelegErr := r.createBeleg(logger, documentFromAnalysis)
 	if createBelegErr != nil {
-		return nil, createBelegErr
+		return nil, copiedFilePath, createBelegErr
 	}
 	if beleg == nil {
 		noDocumentFoundError := fmt.Errorf("no BmDoc_Beleg found for asset %d though expected", newAsset.ID)
 		logger.WithError(noDocumentFoundError).Warn()
-		return nil, noDocumentFoundError
+		return nil, copiedFilePath, noDocumentFoundError
 	}
 
 	if createLinkErr := r.createIgnoreLink(logger, newAsset.UUID, beleg.UUID); createLinkErr != nil {
-		return nil, createLinkErr
+		return nil, copiedFilePath, createLinkErr
 	}
 
 	logger.
 		WithField(logFieldBelegID, beleg.ID).
 		WithField(logFieldBelegName, beleg.Name).
 		Info("New Beleg created")
-	return beleg, nil
+	return beleg, copiedFilePath, nil
 }
 
 func (r *repository) createBeleg(logger *log.Entry, documentFromAnalysis diDocument) (*bmDocBeleg, error) {
@@ -159,7 +161,7 @@ func (r *repository) createBeleg(logger *log.Entry, documentFromAnalysis diDocum
 	invoiceID := fields[fieldInvoiceID].Content
 	invoiceDate := fields[fieldInvoiceDate].ValueDate
 	name := documentFromAnalysis.createInvoiceName()
-	now := time.Now().Format(bmDocRFC3339Milli)
+	now := now().Format(bmDocRFC3339Milli)
 	vat := documentFromAnalysis.getVat()
 	gross := documentFromAnalysis.getGross()
 	comment := documentFromAnalysis.createComment()
@@ -187,7 +189,7 @@ func (r *repository) updateBeleg(logger *log.Entry, documentFromAnalysis diDocum
 	invoiceID := fields[fieldInvoiceID].Content
 	invoiceDate := fields[fieldInvoiceDate].ValueDate
 	name := documentFromAnalysis.createInvoiceName()
-	now := time.Now().Format(bmDocRFC3339Milli)
+	now := now().Format(bmDocRFC3339Milli)
 	vat := documentFromAnalysis.getVat()
 	gross := documentFromAnalysis.getGross()
 	comment := documentFromAnalysis.createComment()
@@ -265,7 +267,7 @@ func (r *repository) findLinkByAssetAsSource(logger *log.Entry, asset *bmDocAsse
 
 func (r *repository) createAsset(logger *log.Entry, fileName, internalPath string) (*bmDocAsset, error) {
 	bmDocUUID := newBmDocUUID()
-	now := time.Now().Format(bmDocRFC3339Milli)
+	now := now().Format(bmDocRFC3339Milli)
 	result, execErr := r.q.Exec(insertBmDocAssetQuery, bmDocUUID, fileName, 4, 0, now, now, 1, 1, 0, 3, 0, internalPath, 2)
 	if execErr != nil {
 		logger.WithError(execErr).Warnf("Error when inserting %s/%s as new BmDoc_Asset", fileName, internalPath)
@@ -339,20 +341,23 @@ func (r *repository) findCategoryByName(logger *log.Entry, categoryName string) 
 	return nil, nil
 }
 
-func (r *repository) createOrUpdateBeleg(logger *log.Entry, belegManagerDirectory *os.File, pathOfFileToImport string, analysedDocument diDocument) (*bmDocBeleg, error) {
+// createOrUpdateBeleg updates the Beleg of an already imported file or creates a new one. copiedFilePath is
+// non-empty if the file to import was copied into the BelegManager directory.
+func (r *repository) createOrUpdateBeleg(logger *log.Entry, belegManagerDirectory *os.File, pathOfFileToImport string, analysedDocument diDocument) (*bmDocBeleg, string, error) {
 	fileToImportStatInfo, fileStatErr := os.Stat(pathOfFileToImport)
-	if fileStatErr != nil && !os.IsNotExist(fileStatErr) {
+	if fileStatErr != nil {
 		logger.WithError(fileStatErr).Warnf("Error checking for file %s ", pathOfFileToImport)
-		return nil, fileStatErr
+		return nil, "", fileStatErr
 	}
 
 	bmDocAssets, fileInfoForAsset, findAssetErr := r.findAssets(logger, belegManagerDirectory, pathOfFileToImport)
 	if findAssetErr != nil {
-		return nil, findAssetErr
+		return nil, "", findAssetErr
 	}
 
 	if len(bmDocAssets) == 1 && !bmDocAssets[0].isDeleted() && fileInfoForAsset != nil && fileToImportStatInfo.Size() == fileInfoForAsset.Size() {
-		return r.updateBeleg(logger, analysedDocument, bmDocAssets[0])
+		beleg, err := r.updateBeleg(logger, analysedDocument, bmDocAssets[0])
+		return beleg, "", err
 	}
 
 	return r.createBelegWithLinkedAsset(logger, belegManagerDirectory, pathOfFileToImport, analysedDocument)

@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/hermine"
 	"github.com/bmatcuk/doublestar/v4"
@@ -15,32 +18,41 @@ var (
 	absolutePathOfBelegManagerSqLiteDB                             string
 	belegManagerDirectoryCliArgument, filesToImportGlobCliArgument string
 	diEndpointCliArgument, diKeyCliArgument                        string
+	diTimeoutCliArgument                                           time.Duration
+	concurrencyCliArgument, keepBackupsCliArgument                 int
 )
 
 func validateCliArguments(_ *cobra.Command, _ []string) error {
+	var errs []error
+	if concurrencyCliArgument < 1 {
+		errs = append(errs, fmt.Errorf("--concurrency must be at least 1, is %d", concurrencyCliArgument))
+	}
+	if diTimeoutCliArgument <= 0 {
+		errs = append(errs, fmt.Errorf("--di-timeout must be positive, is %s", diTimeoutCliArgument))
+	}
+	if keepBackupsCliArgument < 0 {
+		errs = append(errs, fmt.Errorf("--keep-backups must not be negative, is %d", keepBackupsCliArgument))
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+
 	absolutePathOfBelegManagerSqLiteDB =
 		filepath.Join(belegManagerDirectoryCliArgument, hermine.BelMngrSqLiteDatabaseFileName)
-	if _, err := os.Stat(absolutePathOfBelegManagerSqLiteDB); os.IsNotExist(err) {
-		log.Errorf("BelegManager database file '%s' does not exist", absolutePathOfBelegManagerSqLiteDB)
-		return err
-	} else if err != nil {
-		log.WithError(err).
-			Errorf("Error while checking for the BelegManager database file '%s'", absolutePathOfBelegManagerSqLiteDB)
-		return err
+	if _, err := os.Stat(absolutePathOfBelegManagerSqLiteDB); err != nil {
+		return fmt.Errorf("BelegManager database file %q not accessible: %w", absolutePathOfBelegManagerSqLiteDB, err)
 	}
 
 	return nil
 }
 
-func run(_ *cobra.Command, _ []string) error {
+func run(cmd *cobra.Command, _ []string) error {
 	initLogging(logLevelCliArgument)
+	ctx := cmd.Context()
 
 	filesToImport, globErr := doublestar.FilepathGlob(filesToImportGlobCliArgument)
 	if globErr != nil {
-		log.WithField("glob_pattern", filesToImportGlobCliArgument).
-			WithError(globErr).
-			Errorf("Failed to get files to import from glob pattern")
-		return globErr
+		return fmt.Errorf("failed to get files to import from glob pattern %q: %w", filesToImportGlobCliArgument, globErr)
 	}
 	log.WithField("glob_pattern", filesToImportGlobCliArgument).
 		Debugf("Found %d file(s) for glob pattern", len(filesToImport))
@@ -51,7 +63,7 @@ func run(_ *cobra.Command, _ []string) error {
 
 	belegManagerDirectory, err := os.Open(belegManagerDirectoryCliArgument)
 	if err != nil {
-		log.Panicf("Failed to open file: %v", err)
+		return fmt.Errorf("failed to open BelegManager data directory: %w", err)
 	}
 	defer func() {
 		if closeDirErr := belegManagerDirectory.Close(); closeDirErr != nil {
@@ -59,12 +71,22 @@ func run(_ *cobra.Command, _ []string) error {
 		}
 	}()
 
-	if bErr := hermine.BackupBelegManagerSqLiteDatabaseFile(absolutePathOfBelegManagerSqLiteDB); bErr != nil {
-		return bErr
+	sqLiteDB, openErr := hermine.OpenBelegManagerDB(ctx, absolutePathOfBelegManagerSqLiteDB)
+	if openErr != nil {
+		return openErr
 	}
-	sqLiteDB := hermine.StartBelegManagerSQLiteDB(absolutePathOfBelegManagerSqLiteDB)
 	defer hermine.CloseDB(sqLiteDB)
 
-	hermine.ProcessFiles(sqLiteDB, diEndpointCliArgument, diKeyCliArgument, belegManagerDirectory, filesToImport)
+	backupPath, backupErr := hermine.BackupBelegManagerDB(ctx, sqLiteDB, absolutePathOfBelegManagerSqLiteDB)
+	if backupErr != nil {
+		return backupErr
+	}
+	log.WithField("backup_file", backupPath).Info("Backed up BelegManager database")
+	if pruneErr := hermine.PruneBelegManagerBackups(absolutePathOfBelegManagerSqLiteDB, keepBackupsCliArgument); pruneErr != nil {
+		log.WithError(pruneErr).Warn("Failed to remove old BelegManager database backups")
+	}
+
+	diConfig := hermine.DIConfig{Endpoint: diEndpointCliArgument, Key: diKeyCliArgument, Timeout: diTimeoutCliArgument}
+	hermine.ProcessFiles(ctx, sqLiteDB, diConfig, concurrencyCliArgument, belegManagerDirectory, filesToImport)
 	return nil
 }

@@ -3,8 +3,11 @@ package hermine
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,38 +28,121 @@ const (
 )
 
 func Test_importIntoBelegManager(t *testing.T) {
-	t.Parallel()
-
 	// given
+	useFakeClock(t, time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), time.Second)
 	dbSemaphore := make(chan struct{}, 1)
 	testLogger, _ := newDebuggingNullLogger(t)
 	testLoggerEntry := testLogger.WithField("test", t.Name())
 
-	tempDirPath := t.TempDir()
-	tempDir, openTempDirErr := os.Open(tempDirPath)
-	require.NoError(t, openTempDirErr)
-	t.Cleanup(func() {
-		closeErr := tempDir.Close()
-		require.NoError(t, closeErr)
-	})
-
-	database := openDatabaseFixture(t, testLoggerEntry)
+	tempDir := openTempDir(t)
+	database := openDatabaseFixture(t)
 	invoiceAbsFilePath, diAr := getDiResultFixture(t)
 
 	// when
-	importedBeleg, importErrInsert := importIntoBelegManager(testLoggerEntry, database, dbSemaphore, tempDir, invoiceAbsFilePath, diAr.AnalyzeResult.Documents[0])
+	importedBeleg, importErrInsert := importIntoBelegManager(t.Context(), testLoggerEntry, database, dbSemaphore, tempDir, invoiceAbsFilePath, diAr.AnalyzeResult.Documents[0])
 	require.NoError(t, importErrInsert)
 
 	// then
 	createdBeleg := assertBelegCreated(t, testLoggerEntry, database, tempDir, importedBeleg, invoiceAbsFilePath)
 
 	// when
-	time.Sleep(1 * time.Second)
-	reimportedBeleg, importErrUpdate := importIntoBelegManager(testLoggerEntry, database, dbSemaphore, tempDir, invoiceAbsFilePath, diAr.AnalyzeResult.Documents[0])
+	reimportedBeleg, importErrUpdate := importIntoBelegManager(t.Context(), testLoggerEntry, database, dbSemaphore, tempDir, invoiceAbsFilePath, diAr.AnalyzeResult.Documents[0])
 	require.NoError(t, importErrUpdate)
 
 	// then
 	assertBelegUpdate(t, testLoggerEntry, database, createdBeleg, reimportedBeleg)
+}
+
+// Test_importIntoBelegManager_rollbackOnError forces an error after the BmDoc_Asset, BmDoc_Beleg, the customer's
+// BmDoc_Kategorie and the links have been inserted: the vendor's category name exists twice.
+func Test_importIntoBelegManager_rollbackOnError(t *testing.T) {
+	// given
+	dbSemaphore := make(chan struct{}, 1)
+	testLogger, _ := newDebuggingNullLogger(t)
+	testLoggerEntry := testLogger.WithField("test", t.Name())
+
+	tempDir := openTempDir(t)
+	database := openDatabaseFixture(t)
+	invoiceAbsFilePath, diAr := getDiResultFixture(t)
+
+	for range 2 {
+		_, insertErr := database.ExecContext(t.Context(), insertBmDocCategoryQuery, newBmDocUUID(), testVendorContoso, 1, 0, testInvoiceDate, testInvoiceDate, 1, 1, 0)
+		require.NoError(t, insertErr)
+	}
+	rowCountsBefore := countBmDocRows(t, database)
+
+	// when
+	beleg, importErr := importIntoBelegManager(t.Context(), testLoggerEntry, database, dbSemaphore, tempDir, invoiceAbsFilePath, diAr.AnalyzeResult.Documents[0])
+
+	// then
+	require.ErrorContains(t, importErr, "exists more than once")
+	assert.Nil(t, beleg)
+	assert.Equal(t, rowCountsBefore, countBmDocRows(t, database), "transaction must be rolled back")
+	dirEntries, readDirErr := os.ReadDir(tempDir.Name())
+	require.NoError(t, readDirErr)
+	assert.Empty(t, dirEntries, "copied file must be removed again")
+}
+
+func Test_gatherResultsFromProcessingFiles_boundedConcurrency(t *testing.T) {
+	const concurrency = 2
+	const fileCount = 6
+
+	var inFlight, maxInFlight atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		current := inFlight.Add(1)
+		defer inFlight.Add(-1)
+		for {
+			observedMax := maxInFlight.Load()
+			if current <= observedMax || maxInFlight.CompareAndSwap(observedMax, current) {
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(server.Close)
+
+	filesDir := t.TempDir()
+	filesToImport := make([]string, fileCount)
+	for i := range filesToImport {
+		filesToImport[i] = filepath.Join(filesDir, fmt.Sprintf("invoice-%d.pdf", i))
+		require.NoError(t, os.WriteFile(filesToImport[i], []byte("%PDF"), 0o600))
+	}
+
+	pdds := gatherResultsFromProcessingFiles(t.Context(), nil, newTestDIClient(server.URL), concurrency, openTempDir(t), filesToImport)
+
+	require.Len(t, pdds, fileCount, "one result per file must be collected")
+	for i, pdd := range pdds {
+		assert.Equal(t, filesToImport[i], pdd.pathOfFileToImport, "results keep the order of the files")
+		assert.Nil(t, pdd.beleg)
+	}
+	assert.EqualValues(t, concurrency, maxInFlight.Load(), "at most %d documents may be analyzed concurrently", concurrency)
+}
+
+func openTempDir(t *testing.T) *os.File {
+	t.Helper()
+
+	tempDir, openTempDirErr := os.Open(t.TempDir())
+	require.NoError(t, openTempDirErr)
+	t.Cleanup(func() {
+		closeErr := tempDir.Close()
+		require.NoError(t, closeErr)
+	})
+
+	return tempDir
+}
+
+func countBmDocRows(t *testing.T, db *sqlx.DB) map[string]int {
+	t.Helper()
+
+	counts := make(map[string]int)
+	for _, table := range []string{"BmDoc_Asset", "BmDoc_Beleg", "BmDoc_Kategorie", "BmDoc_LinkTable"} {
+		var count int
+		require.NoError(t, db.GetContext(t.Context(), &count, "SELECT COUNT(*) FROM "+table))
+		counts[table] = count
+	}
+
+	return counts
 }
 
 func assertBelegCreated(t *testing.T, logger *log.Entry, db *sqlx.DB, belegManagerDirectory *os.File, importedBeleg *bmDocBeleg, pathOfFileToImport string) *bmDocBeleg {
@@ -166,22 +252,15 @@ func assertDefaultBmDocEntity(t *testing.T, e bmDocEntity) {
 	assert.Nil(t, e.TimestampLastSync)
 }
 
-func openDatabaseFixture(t *testing.T, logger *log.Entry) *sqlx.DB {
+func openDatabaseFixture(t *testing.T) *sqlx.DB {
 	t.Helper()
 
-	originalDBPath := filepath.Join(testDataDirectoryName, belMngrEmptySqLiteDatabaseFileName)
-	copiedDBPath := filepath.Join(testDataDirectoryName, fmt.Sprintf("copied_%s_%s", time.Now().Format(flatDateTime), belMngrEmptySqLiteDatabaseFileName))
-	backupErr := copyFileToTargetIfTargetDoesNotExist(logger, originalDBPath, copiedDBPath)
-	require.NoError(t, backupErr)
-
-	dsn := "file:" + copiedDBPath
-	sqliteDB := sqlx.MustOpen("sqlite", dsn)
+	copiedDBPath := copyDatabaseFixture(t, t.TempDir())
+	sqliteDB, openErr := sqlx.Open("sqlite", "file:"+copiedDBPath)
+	require.NoError(t, openErr)
 	t.Cleanup(func() {
 		dbCloseErr := sqliteDB.Close()
 		assert.NoError(t, dbCloseErr)
-
-		fileRemoveErr := os.Remove(copiedDBPath)
-		assert.NoError(t, fileRemoveErr)
 	})
 
 	return sqliteDB

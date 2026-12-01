@@ -1,8 +1,11 @@
 package hermine
 
 import (
+	"strings"
 	"testing"
+	"unicode/utf8"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -136,6 +139,23 @@ func Test_diDocument_createInvoiceName(t *testing.T) {
 			expectedOutput: "Very long description exceeding forty... from Vendor B to ",
 		},
 		{
+			name: "Single item with truncated German description containing multibyte runes",
+			documentFields: map[string]diDocumentField{
+				fieldVendorName: {Content: "Hotel Garnì"},
+				fieldItems: {
+					ValueArray: &[]diDocumentFieldItem{
+						{
+							ValueObject: map[string]diDocumentField{
+								// Byte slicing at 37 would cut the 'ö' of "Größe" in half.
+								fieldDescription: {Content: "2x Übernachtung mit Frühstück, Größe Doppelzimmer, Münchner Straße"},
+							},
+						},
+					},
+				},
+			},
+			expectedOutput: "2x Übernachtung mit Frühstück, Größe ... from Hotel Garnì to ",
+		},
+		{
 			name: "Multiple items",
 			documentFields: map[string]diDocumentField{
 				fieldVendorName:   {Content: "Vendor C"},
@@ -208,7 +228,31 @@ func Test_diDocument_createInvoiceName(t *testing.T) {
 			d := diDocument{
 				Fields: tt.documentFields,
 			}
-			require.Equal(t, tt.expectedOutput, d.createInvoiceName())
+			invoiceName := d.createInvoiceName()
+			require.Equal(t, tt.expectedOutput, invoiceName)
+			require.True(t, utf8.ValidString(invoiceName), "invoice name must be valid UTF-8")
+		})
+	}
+}
+
+func Test_truncateRunes(t *testing.T) {
+	tests := []struct {
+		input    string
+		maxRunes int
+		expected string
+	}{
+		{input: "", maxRunes: 40, expected: ""},
+		{input: strings.Repeat("ä", 40), maxRunes: 40, expected: strings.Repeat("ä", 40)},
+		{input: strings.Repeat("ä", 41), maxRunes: 40, expected: strings.Repeat("ä", 37) + "..."},
+		{input: strings.Repeat("€", 100), maxRunes: 10, expected: strings.Repeat("€", 7) + "..."},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			truncated := truncateRunes(tt.input, tt.maxRunes)
+			assert.Equal(t, tt.expected, truncated)
+			assert.LessOrEqual(t, utf8.RuneCountInString(truncated), tt.maxRunes)
+			assert.True(t, utf8.ValidString(truncated))
 		})
 	}
 }

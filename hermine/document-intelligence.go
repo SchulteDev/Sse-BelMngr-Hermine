@@ -1,13 +1,17 @@
 package hermine
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,146 +22,302 @@ const (
 	// diModelID See https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/model-overview for a list of all models.
 	diModelID = "prebuilt-invoice"
 
-	diPollingInterval = 1 * time.Second
-	diAPIVersion      = "2024-11-30"
+	diAPIVersion = "2024-11-30"
+
+	diDefaultPollInterval   = 1 * time.Second
+	diDefaultMaxBackoff     = 30 * time.Second
+	diHTTPRequestTimeout    = 30 * time.Second
+	diMaxErrorBodyBytes     = 1024
+	diJitterFractionDivisor = 5 // jitter adds up to 1/5 (20 %) of a delay
 )
 
-func enqueueAnalysisAndWaitForCompletion(logger *log.Entry, diEndpoint, diKey, pathOfFileToImport string) (*diAnalyzeResult, error) {
-	hc := &http.Client{Timeout: 30 * time.Second}
+var (
+	// errDIAnalysisFailed is returned when Document Intelligence reports the analysis as failed or canceled.
+	errDIAnalysisFailed = errors.New("document analysis failed")
+	// errDIUnexpectedResponse is returned for responses that neither indicate success nor a retryable condition.
+	errDIUnexpectedResponse = errors.New("unexpected Document Intelligence response")
+)
 
-	runningAnalysisURL, enqueueErr := enqueueAnalysis(logger, hc, diEndpoint, diKey, pathOfFileToImport)
+// diHTTPError is returned for non-retryable HTTP error statuses, e.g. 400, 401, 403 or 404.
+type diHTTPError struct {
+	statusCode int
+	body       string
+}
+
+func (e *diHTTPError) Error() string {
+	return fmt.Sprintf("Document Intelligence request failed with HTTP status %d: %s", e.statusCode, e.body)
+}
+
+// diClient talks to the Azure AI Document Intelligence REST API.
+type diClient struct {
+	hc       *http.Client
+	endpoint string
+	key      string
+	// timeout is the overall deadline for analyzing one document; <= 0 means no deadline.
+	timeout time.Duration
+	// pollInterval is the delay between status polls and the base delay of the retry backoff.
+	pollInterval time.Duration
+	// maxBackoff caps the exponential retry backoff (not a server provided Retry-After).
+	maxBackoff time.Duration
+	// sleep waits for d or until ctx is done; replaceable in tests.
+	sleep func(ctx context.Context, d time.Duration) error
+}
+
+func newDIClient(cfg DIConfig) *diClient {
+	return &diClient{
+		hc:           &http.Client{Timeout: diHTTPRequestTimeout},
+		endpoint:     strings.TrimRight(cfg.Endpoint, "/"),
+		key:          cfg.Key,
+		timeout:      cfg.Timeout,
+		pollInterval: diDefaultPollInterval,
+		maxBackoff:   diDefaultMaxBackoff,
+		sleep:        sleepContext,
+	}
+}
+
+// diResponse is a fully read HTTP response.
+type diResponse struct {
+	statusCode int
+	header     http.Header
+	body       []byte
+}
+
+func (c *diClient) enqueueAnalysisAndWaitForCompletion(ctx context.Context, logger *log.Entry, pathOfFileToImport string) (*diAnalyzeResult, error) {
+	if c.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.timeout)
+		defer cancel()
+	}
+
+	result, err := c.analyze(ctx, logger, pathOfFileToImport)
+	if err != nil && errors.Is(err, context.DeadlineExceeded) {
+		return nil, fmt.Errorf("document analysis did not complete within %s: %w", c.timeout, err)
+	}
+
+	return result, err
+}
+
+func (c *diClient) analyze(ctx context.Context, logger *log.Entry, pathOfFileToImport string) (*diAnalyzeResult, error) {
+	runningAnalysisURL, enqueueErr := c.enqueueAnalysis(ctx, logger, pathOfFileToImport)
 	if enqueueErr != nil {
 		return nil, enqueueErr
 	}
 
-	pollResult, pollErr := pollUntilCompletion(logger, hc, runningAnalysisURL, diKey)
+	pollResult, pollErr := c.pollUntilCompletion(ctx, logger, runningAnalysisURL)
 	if pollErr != nil {
 		return nil, pollErr
 	}
 	if pollResult.AnalyzeResult == nil {
-		noResultErr := errors.New("AnalyzeResult is missing")
-		logger.WithError(noResultErr).Warn()
-		return nil, noResultErr
+		return nil, fmt.Errorf("%w: analyzeResult is missing", errDIUnexpectedResponse)
 	}
 	logger.Debugf("Analysis done, contains %d document(s)", len(pollResult.AnalyzeResult.Documents))
 
 	return pollResult.AnalyzeResult, nil
 }
 
-func enqueueAnalysis(logger *log.Entry, hc *http.Client, diEndpoint, diKey, pathOfFileToImport string) (*url.URL, error) {
-	req, newReqErr := newAnalyzeHTTPRequest(logger, diEndpoint, diKey, pathOfFileToImport)
-	if newReqErr != nil {
-		return nil, newReqErr
+func (c *diClient) enqueueAnalysis(ctx context.Context, logger *log.Entry, pathOfFileToImport string) (*url.URL, error) {
+	fileContent, readFileErr := os.ReadFile(pathOfFileToImport)
+	if readFileErr != nil {
+		return nil, fmt.Errorf("failed to read file to analyze: %w", readFileErr)
+	}
+
+	diURL := fmt.Sprintf("%s/documentintelligence/documentModels/%s:analyze?api-version=%s", c.endpoint, diModelID, diAPIVersion)
+	newRequest := func(ctx context.Context) (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, diURL, bytes.NewReader(fileContent))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/octet-stream")
+		return req, nil
 	}
 
 	logger.Trace("Submitting file for DI analysis...")
-	resp, respErr := hc.Do(req)
-	if respErr != nil {
-		logger.WithError(respErr).Debug("Failed to execute HTTP request")
-		return nil, respErr
+	resp, err := c.doWithRetry(ctx, logger, newRequest)
+	if err != nil {
+		return nil, err
 	}
-	defer closeBody(logger, resp)
-
-	if resp.StatusCode != http.StatusAccepted {
-		responseBody, responseBodyErr := io.ReadAll(resp.Body)
-		restCallFailedErr := fmt.Errorf("rest call failed, status: %d, error message: %s", resp.StatusCode, responseBody)
-		logger.
-			WithField("read_response_body_error", responseBodyErr).
-			WithError(restCallFailedErr).Debug()
-
-		return nil, restCallFailedErr
+	if resp.statusCode != http.StatusAccepted {
+		return nil, fmt.Errorf("%w: analyze request returned HTTP status %d: %s", errDIUnexpectedResponse, resp.statusCode, truncateBody(resp.body))
 	}
 
-	operationLocation := resp.Header.Get("Operation-Location")
+	operationLocation := resp.header.Get("Operation-Location")
 	logger.WithField("operation_location", operationLocation).Debug()
+	if operationLocation == "" {
+		return nil, fmt.Errorf("%w: Operation-Location header missing", errDIUnexpectedResponse)
+	}
 
 	return url.Parse(operationLocation)
 }
 
-func newAnalyzeHTTPRequest(logger *log.Entry, diEndpoint, diKey, pathOfFileToImport string) (*http.Request, error) {
-	fileContent, readFileErr := os.ReadFile(pathOfFileToImport)
-	if readFileErr != nil {
-		logger.WithError(readFileErr).Warn("Failed to read file")
-		return nil, readFileErr
+func (c *diClient) pollUntilCompletion(ctx context.Context, logger *log.Entry, pollingURL *url.URL) (*diAnalysisStatus, error) {
+	newRequest := func(ctx context.Context) (*http.Request, error) {
+		return http.NewRequestWithContext(ctx, http.MethodGet, pollingURL.String(), nil)
 	}
-
-	diURL := fmt.Sprintf("%s/documentintelligence/documentModels/%s:analyze?api-version=%s", diEndpoint, diModelID, diAPIVersion)
-	req, newRequestErr := http.NewRequest(http.MethodPost, diURL, strings.NewReader(string(fileContent)))
-	if newRequestErr != nil {
-		logger.WithError(newRequestErr).Warn("Failed to create a new HTTP request")
-		return nil, newRequestErr
-	}
-
-	req.Header.Set("Content-Type", "application/octet-stream")
-	addDiAuthenticationHeader(req, diKey)
-
-	return req, nil
-}
-
-func pollUntilCompletion(logger *log.Entry, hc *http.Client, pollingURL *url.URL, diKey string) (*diAnalysisStatus, error) {
-	req, newRequestErr := http.NewRequest(http.MethodGet, pollingURL.String(), nil)
-	if newRequestErr != nil {
-		createErr := fmt.Errorf("failed to create a new HTTP GET request: %w", newRequestErr)
-		logger.WithError(newRequestErr).Warn(createErr)
-		return nil, createErr
-	}
-	addDiAuthenticationHeader(req, diKey)
 
 	for {
-		if diStatus, err := pollAnalysisStatus(logger, hc, req); diStatus != nil && err == nil {
-			return diStatus, nil
+		resp, err := c.doWithRetry(ctx, logger, newRequest)
+		if err != nil {
+			return nil, err
+		}
+		analysisStatus, done, evalErr := evaluatePollResponse(logger, resp)
+		if done || evalErr != nil {
+			return analysisStatus, evalErr
 		}
 
-		time.Sleep(diPollingInterval)
+		delay := c.pollInterval
+		if retryAfter, ok := parseRetryAfter(resp.header); ok {
+			delay = retryAfter
+		}
+		if sleepErr := c.sleep(ctx, delay); sleepErr != nil {
+			return nil, sleepErr
+		}
 	}
 }
 
-func pollAnalysisStatus(logger *log.Entry, hc *http.Client, req *http.Request) (*diAnalysisStatus, error) {
-	resp, respErr := hc.Do(req)
-	if respErr != nil {
-		logger.WithError(respErr).Warn("Failed to perform HTTP GET during polling, trying again...")
-		return nil, respErr
+// evaluatePollResponse returns done=true with the status once the analysis succeeded, or an error if it failed,
+// was canceled or the response is unexpected. done=false means the analysis is still in progress.
+func evaluatePollResponse(logger *log.Entry, resp *diResponse) (*diAnalysisStatus, bool, error) {
+	if resp.statusCode != http.StatusOK {
+		return nil, false, fmt.Errorf("%w: polling returned HTTP status %d: %s", errDIUnexpectedResponse, resp.statusCode, truncateBody(resp.body))
 	}
-	defer closeBody(logger, resp)
 
-	switch resp.StatusCode {
-	case http.StatusOK:
-		body, readErr := io.ReadAll(resp.Body)
-		if readErr != nil {
-			logger.WithError(readErr).Warn("Failed to read response body")
-			return nil, readErr
-		}
+	var analysisStatus diAnalysisStatus
+	if unmarshalErr := json.Unmarshal(resp.body, &analysisStatus); unmarshalErr != nil {
+		return nil, false, fmt.Errorf("%w: failed to parse polling response: %w", errDIUnexpectedResponse, unmarshalErr)
+	}
 
-		var analysisStatus diAnalysisStatus
-		if unmarshalErr := json.Unmarshal(body, &analysisStatus); unmarshalErr != nil {
-			logger.WithError(unmarshalErr).Warn("Failed to parse response body into structured JSON")
-			return nil, unmarshalErr
-		}
-
-		switch {
-		case analysisStatus.isStatusSucceeded():
-			logger.Debug("Analysis succeeded")
-			return &analysisStatus, nil
-		case analysisStatus.isStatusRunning():
-			logger.Trace("Analysis running...")
-		default:
-			logger.Warnf("Unexpected response body: %s, trying again...", body)
-		}
-	case http.StatusTooManyRequests:
-		logger.Debugf("Too many requests, trying again...")
+	switch {
+	case analysisStatus.isStatusSucceeded():
+		logger.Debug("Analysis succeeded")
+		return &analysisStatus, true, nil
+	case analysisStatus.isStatusFailedOrCanceled():
+		return nil, false, fmt.Errorf("%w: status %s, %s", errDIAnalysisFailed, analysisStatus.Status, analysisStatus.Error)
+	case analysisStatus.isStatusInProgress():
+		logger.Trace("Analysis running...")
 	default:
-		logger.Debugf("Unexpected status code received: %d, trying again...", resp.StatusCode)
+		logger.Warnf("Unexpected analysis status %q, trying again...", analysisStatus.Status)
 	}
 
-	return nil, nil
+	return nil, false, nil
 }
 
-func addDiAuthenticationHeader(req *http.Request, diKey string) {
-	req.Header.Set("Ocp-Apim-Subscription-Key", diKey)
+// doWithRetry sends the request created by newRequest until the response is not retryable. Transport errors,
+// 408, 429 and 5xx responses are retried with exponential backoff and jitter, honoring a Retry-After header.
+// Other 4xx responses are returned as *diHTTPError. Retrying ends when ctx is done.
+func (c *diClient) doWithRetry(ctx context.Context, logger *log.Entry, newRequest func(ctx context.Context) (*http.Request, error)) (*diResponse, error) {
+	for attempt := 0; ; attempt++ {
+		req, newRequestErr := newRequest(ctx)
+		if newRequestErr != nil {
+			return nil, fmt.Errorf("failed to create HTTP request: %w", newRequestErr)
+		}
+		req.Header.Set("Ocp-Apim-Subscription-Key", c.key)
+
+		resp, doErr := c.do(req)
+		var delay time.Duration
+		switch {
+		case doErr != nil:
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			delay = c.backoff(attempt)
+			logger.WithError(doErr).Debugf("HTTP %s failed, retrying in %s...", req.Method, delay)
+		case isRetryableHTTPStatus(resp.statusCode):
+			delay = c.backoff(attempt)
+			if retryAfter, ok := parseRetryAfter(resp.header); ok {
+				delay = withJitter(retryAfter)
+			}
+			logger.Debugf("HTTP %s returned status %d, retrying in %s...", req.Method, resp.statusCode, delay)
+		case resp.statusCode >= http.StatusBadRequest:
+			return nil, &diHTTPError{statusCode: resp.statusCode, body: truncateBody(resp.body)}
+		default:
+			return resp, nil
+		}
+
+		if sleepErr := c.sleep(ctx, delay); sleepErr != nil {
+			return nil, sleepErr
+		}
+	}
 }
 
-func closeBody(logger *log.Entry, r *http.Response) {
-	if err := r.Body.Close(); err != nil {
-		logger.WithError(err).Debug("Failed to close HTTP response body")
+func (c *diClient) do(req *http.Request) (*diResponse, error) {
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		_ = resp.Body.Close()
+	}()
+
+	body, readErr := io.ReadAll(resp.Body)
+	if readErr != nil {
+		return nil, fmt.Errorf("failed to read response body: %w", readErr)
+	}
+
+	return &diResponse{statusCode: resp.StatusCode, header: resp.Header, body: body}, nil
+}
+
+// backoff returns the exponential backoff with jitter for the given 0-based retry attempt.
+func (c *diClient) backoff(attempt int) time.Duration {
+	delay := c.pollInterval
+	for range attempt {
+		if delay >= c.maxBackoff {
+			break
+		}
+		delay *= 2
+	}
+
+	return withJitter(min(delay, c.maxBackoff))
+}
+
+// withJitter adds a random duration of up to 20 % to d.
+func withJitter(d time.Duration) time.Duration {
+	maxJitter := int64(d) / diJitterFractionDivisor
+	if maxJitter <= 0 {
+		return d
+	}
+
+	return d + time.Duration(rand.Int64N(maxJitter+1))
+}
+
+func isRetryableHTTPStatus(statusCode int) bool {
+	return statusCode == http.StatusTooManyRequests ||
+		statusCode == http.StatusRequestTimeout ||
+		statusCode >= http.StatusInternalServerError
+}
+
+// parseRetryAfter reads a Retry-After header given in seconds or as HTTP date.
+func parseRetryAfter(header http.Header) (time.Duration, bool) {
+	value := strings.TrimSpace(header.Get("Retry-After"))
+	if value == "" {
+		return 0, false
+	}
+	if seconds, err := strconv.Atoi(value); err == nil && seconds >= 0 {
+		return time.Duration(seconds) * time.Second, true
+	}
+	if date, err := http.ParseTime(value); err == nil {
+		return max(time.Until(date), 0), true
+	}
+
+	return 0, false
+}
+
+func truncateBody(body []byte) string {
+	if len(body) <= diMaxErrorBodyBytes {
+		return string(body)
+	}
+
+	return strings.ToValidUTF8(string(body[:diMaxErrorBodyBytes]), "") + truncationSuffix
+}
+
+// sleepContext waits for d or until ctx is done, whichever happens first.
+func sleepContext(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
 	}
 }

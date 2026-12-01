@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -27,6 +28,18 @@ const (
 // Formatting constants for Document Intelligence output.
 const (
 	prefixInvoiceTotalConfidence = "\n\nInvoiceTotal confidence: "
+	maxInvoiceNameItemRunes      = 40
+	truncationSuffix             = "..."
+)
+
+// Document Intelligence analyze operation states, see
+// https://learn.microsoft.com/en-us/rest/api/aiservices/document-models/get-analyze-result?view=rest-aiservices-v4.0%20(2024-11-30)
+const (
+	diStatusNotStarted = "notStarted"
+	diStatusRunning    = "running"
+	diStatusSucceeded  = "succeeded"
+	diStatusFailed     = "failed"
+	diStatusCanceled   = "canceled"
 )
 
 type diAnalysisStatus struct {
@@ -34,6 +47,26 @@ type diAnalysisStatus struct {
 	CreatedDateTime     time.Time        `json:"createdDateTime"`
 	LastUpdatedDateTime time.Time        `json:"lastUpdatedDateTime"`
 	AnalyzeResult       *diAnalyzeResult `json:"analyzeResult"`
+	Error               *diError         `json:"error"`
+}
+
+// diError is the error object of a Document Intelligence response, e.g. of a failed analysis.
+type diError struct {
+	Code       string   `json:"code"`
+	Message    string   `json:"message"`
+	InnerError *diError `json:"innererror"`
+}
+
+func (e *diError) String() string {
+	if e == nil {
+		return "no error details"
+	}
+	s := fmt.Sprintf("code %s: %s", e.Code, e.Message)
+	if e.InnerError != nil {
+		s += " (" + e.InnerError.String() + ")"
+	}
+
+	return s
 }
 
 type diAnalyzeResult struct {
@@ -103,12 +136,16 @@ type diDocumentFieldItem struct {
 	Spans           []diSpan                   `json:"spans"`
 }
 
-func (d *diAnalysisStatus) isStatusRunning() bool {
-	return d.Status == "running"
+func (d *diAnalysisStatus) isStatusInProgress() bool {
+	return d.Status == diStatusRunning || d.Status == diStatusNotStarted
 }
 
 func (d *diAnalysisStatus) isStatusSucceeded() bool {
-	return d.Status == "succeeded"
+	return d.Status == diStatusSucceeded
+}
+
+func (d *diAnalysisStatus) isStatusFailedOrCanceled() bool {
+	return d.Status == diStatusFailed || d.Status == diStatusCanceled
 }
 
 func (d *diDocument) createComment() string {
@@ -146,13 +183,20 @@ func (d *diDocument) createInvoiceName() string {
 		item := (*items)[0]
 		itemDescription := item.ValueObject[fieldDescription].Content
 		itemContent := strings.ReplaceAll(itemDescription, "\n", " ")
-		if len(itemContent) > 40 {
-			itemContent = itemContent[:37] + "..."
-		}
+		itemContent = truncateRunes(itemContent, maxInvoiceNameItemRunes)
 		return fmt.Sprintf("%s from %s to %s", itemContent, vendorName, customerName)
 	}
 
 	return fmt.Sprintf("Invoice %s from %s to %s", fields[fieldInvoiceID].Content, vendorName, customerName)
+}
+
+// truncateRunes shortens s to at most maxRunes runes, replacing the end by "..." if it is too long.
+func truncateRunes(s string, maxRunes int) string {
+	if utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+
+	return string([]rune(s)[:maxRunes-utf8.RuneCountInString(truncationSuffix)]) + truncationSuffix
 }
 
 func (d *diDocument) getContentFieldCommaSeperated(fieldName string) string {

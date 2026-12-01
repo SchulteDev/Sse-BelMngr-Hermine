@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
-	"os/user"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 	"github.com/sirupsen/logrus"
@@ -18,6 +20,12 @@ const shortCommandDescription = "Sse-BelMngr-Hermine analyzes local documents " 
 	"using Azure® AI and imports the data into the BelegManager of SteuerSparErklärung®"
 
 const defaultBelegManagerImportPath = "BelegManager-Import"
+
+const (
+	defaultConcurrency = 2
+	defaultDITimeout   = 5 * time.Minute
+	defaultKeepBackups = 10
+)
 
 var cmdConfigFile string
 
@@ -39,7 +47,7 @@ var Command = &cobra.Command{
 }
 
 func init() {
-	if err := godotenv.Load(); err != nil {
+	if err := loadDotEnv(); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "Warning: Error loading .env file: ", err)
 	}
 
@@ -52,10 +60,17 @@ func init() {
 	createLoggingFlags()
 }
 
-func createApplicationFlags() error {
-	if err := createBelegManagerFlags(); err != nil {
+// loadDotEnv loads a .env file from the working directory, if there is one.
+func loadDotEnv() error {
+	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+
+	return nil
+}
+
+func createApplicationFlags() error {
+	createBelegManagerFlags()
 
 	persistentFlags := Command.PersistentFlags()
 
@@ -69,16 +84,20 @@ func createApplicationFlags() error {
 		return err
 	}
 
+	persistentFlags.IntVar(&concurrencyCliArgument, "concurrency", defaultConcurrency,
+		"Maximum number of documents analyzed concurrently")
+	persistentFlags.DurationVar(&diTimeoutCliArgument, "di-timeout", defaultDITimeout,
+		"Maximum duration for analyzing one document with Azure AI Document Intelligence")
+
 	return nil
 }
 
-func createBelegManagerFlags() error {
-	currentUser, err := user.Current()
+func createBelegManagerFlags() {
+	documentsDir, err := userDocumentsDir()
 	if err != nil {
-		_, _ = fmt.Fprintln(os.Stderr, "Error getting current user: ", err)
-		return err
+		_, _ = fmt.Fprintln(os.Stderr, "Warning: Error determining the user's documents directory: ", err)
+		documentsDir = ""
 	}
-	userDocumentsDir := filepath.Join(currentUser.HomeDir, "Documents")
 
 	/*
 		   supportedFileTypes specifies the file types which can be imported
@@ -88,7 +107,7 @@ func createBelegManagerFlags() error {
 	supportedFileTypes := []string{"jpg", "JPG", "pdf", "PDF", "png", "PNG", "tif", "TIF", "tiff", "TIFF"}
 	supportedFileTypesAsGlob := "*.{" + strings.Join(supportedFileTypes, ",") + "}"
 	filesToImportDefaultGlob :=
-		filepath.Join(userDocumentsDir, defaultBelegManagerImportPath, "**", supportedFileTypesAsGlob)
+		filepath.Join(documentsDir, defaultBelegManagerImportPath, "**", supportedFileTypesAsGlob)
 	Command.
 		PersistentFlags().
 		StringVarP(
@@ -100,7 +119,7 @@ func createBelegManagerFlags() error {
 		)
 	viper.SetDefault("files-to-import-glob", filesToImportDefaultGlob)
 
-	belegManagerHome := filepath.Join(userDocumentsDir, "BelegManager-Daten")
+	belegManagerHome := filepath.Join(documentsDir, "BelegManager-Daten")
 	Command.
 		PersistentFlags().
 		StringVar(
@@ -111,7 +130,14 @@ func createBelegManagerFlags() error {
 		)
 	viper.SetDefault("beleg-manager-data-directory", belegManagerDirectoryCliArgument)
 
-	return nil
+	Command.
+		PersistentFlags().
+		IntVar(
+			&keepBackupsCliArgument,
+			"keep-backups",
+			defaultKeepBackups,
+			"Number of BelegManager database backups to keep, older ones are deleted (0 keeps all)",
+		)
 }
 
 func createLoggingFlags() {
@@ -124,11 +150,14 @@ func createLoggingFlags() {
 		"info",
 		"Log level (trace, debug, info, warn, error, fatal, panic)",
 	)
-	viper.SetDefault("log-level", logrus.InfoLevel)
+	viper.SetDefault("log-level", logrus.InfoLevel.String())
 }
 
+// envKeyReplacer maps flag names to environment variable names, e.g. di-key to DI_KEY.
+var envKeyReplacer = strings.NewReplacer("-", "_")
+
 func initConfiguration() error {
-	viper.SetEnvKeyReplacer(strings.NewReplacer("-", "_"))
+	viper.SetEnvKeyReplacer(envKeyReplacer)
 	viper.AutomaticEnv()
 
 	if cmdConfigFile == "" {
@@ -136,28 +165,30 @@ func initConfiguration() error {
 	}
 	viper.SetConfigFile(cmdConfigFile)
 
-	err := viper.ReadInConfig()
-	if err == nil {
-		fmt.Println("Using config file", viper.ConfigFileUsed())
-	} else {
-		_, _ = fmt.Fprintln(os.Stderr, "Config file", viper.ConfigFileUsed(), "not read: ", err)
+	if err := viper.ReadInConfig(); err != nil {
+		return fmt.Errorf("failed to read config file %q: %w", cmdConfigFile, err)
 	}
+	fmt.Println("Using config file", viper.ConfigFileUsed())
 
 	return nil
 }
 
 // Config value can be set via ENV, configFile or as command line argument.
 func bindFlags(cmd *cobra.Command) error {
+	var errs []error
 	cmd.Flags().VisitAll(func(f *pflag.Flag) {
-		_ = viper.BindPFlag(f.Name, cmd.PersistentFlags().Lookup(f.Name))
+		if err := viper.BindPFlag(f.Name, f); err != nil {
+			errs = append(errs, fmt.Errorf("failed to bind flag %q: %w", f.Name, err))
+			return
+		}
 
 		if !f.Changed && viper.IsSet(f.Name) {
 			val := viper.Get(f.Name)
 			if err := cmd.Flags().Set(f.Name, fmt.Sprintf("%v", val)); err != nil {
-				return
+				errs = append(errs, fmt.Errorf("invalid value %q for %q: %w", val, f.Name, err))
 			}
 		}
 	})
 
-	return nil
+	return errors.Join(errs...)
 }

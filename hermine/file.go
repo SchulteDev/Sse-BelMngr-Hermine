@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"time"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -18,7 +17,7 @@ func copyFileIntoDirectoryIfTargetDoesNotExist(logger *log.Entry, filePath, dire
 	if copyErr != nil && os.IsExist(copyErr) {
 		fileExt := filepath.Ext(originalFileBaseName)
 		fileBaseName := originalFileBaseName[:len(originalFileBaseName)-len(fileExt)]
-		nowAsFlatDateTime := time.Now().Format(flatDateTime)
+		nowAsFlatDateTime := now().Format(flatDateTime)
 		fileNameWithTimeSuffix := fmt.Sprintf("%s_%s%s", fileBaseName, nowAsFlatDateTime, fileExt)
 		targetFilePathWithTimeSuffix := filepath.Join(directoryPath, fileNameWithTimeSuffix)
 		logger.WithError(copyErr).Debugf("File %s already exists, copying %s to %s", targetFilePath, filePath, targetFilePathWithTimeSuffix)
