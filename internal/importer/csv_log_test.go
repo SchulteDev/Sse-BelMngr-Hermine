@@ -53,7 +53,7 @@ func TestResult_csvLogRow(t *testing.T) {
 
 func TestWriteLog(t *testing.T) {
 	results := []Result{
-		{File: "a.pdf"},
+		{File: testFile},
 		{
 			File: "b.pdf",
 			Document: &docintel.Document{Fields: map[string]docintel.Field{
@@ -82,7 +82,7 @@ func TestWriteLog(t *testing.T) {
 func TestWriteLogFile(t *testing.T) {
 	dir := t.TempDir()
 
-	logFilePath, err := WriteLogFile(dir, time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), []Result{{File: "a.pdf"}})
+	logFilePath, err := WriteLogFile(dir, time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), []Result{{File: testFile}})
 
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(dir, "_import-log-20261201093000.csv"), logFilePath)

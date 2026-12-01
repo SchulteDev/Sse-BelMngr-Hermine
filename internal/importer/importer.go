@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"sync"
 
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager"
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/docintel"
@@ -69,13 +68,13 @@ type Importer struct {
 	analyzer    Analyzer
 	store       Store
 	concurrency int
-	// writeMu serializes the transactions: SQLite has a single writer.
-	writeMu sync.Mutex
+	// writeSem serializes the transactions: SQLite has a single writer.
+	writeSem chan struct{}
 }
 
 // New returns an Importer analyzing at most concurrency files at a time.
 func New(analyzer Analyzer, store Store, concurrency int) *Importer {
-	return &Importer{analyzer: analyzer, store: store, concurrency: max(concurrency, 1)}
+	return &Importer{analyzer: analyzer, store: store, concurrency: max(concurrency, 1), writeSem: make(chan struct{}, 1)}
 }
 
 // Run analyzes and imports files and returns the results in the order of files. Failures are logged per file
@@ -140,8 +139,12 @@ func (im *Importer) importDocument(ctx context.Context, filePath string, documen
 		return nil, fmt.Errorf("%w, but %q", ErrNotAnInvoice, document.DocType)
 	}
 
-	im.writeMu.Lock()
-	defer im.writeMu.Unlock()
+	select {
+	case im.writeSem <- struct{}{}:
+		defer func() { <-im.writeSem }()
+	case <-ctx.Done():
+		return nil, fmt.Errorf("waiting for the database: %w", context.Cause(ctx))
+	}
 
 	tx, err := im.store.Begin(ctx)
 	if err != nil {
