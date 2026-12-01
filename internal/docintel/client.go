@@ -29,9 +29,11 @@ const (
 	// APIVersion is the Document Intelligence REST API version this client speaks.
 	APIVersion = "2024-11-30"
 
-	defaultPollInterval   = 1 * time.Second
-	defaultMaxBackoff     = 30 * time.Second
-	httpRequestTimeout    = 30 * time.Second
+	defaultPollInterval = 1 * time.Second
+	defaultMaxBackoff   = 30 * time.Second
+	// responseHeaderTimeout bounds the wait for a response after the request was sent, so that a hung request
+	// is retried. Nothing bounds a single request as a whole: a slow upload must not be cut off.
+	responseHeaderTimeout = 30 * time.Second
 	maxErrorBodyBytes     = 1024
 	jitterFractionDivisor = 5 // jitter adds up to 1/5 (20 %) of a delay
 	truncationSuffix      = "..."
@@ -84,8 +86,11 @@ type Client struct {
 
 // New returns a client for the Document Intelligence resource described by cfg.
 func New(cfg Config) *Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone() //nolint:forcetypeassert // net/http declares it so
+	transport.ResponseHeaderTimeout = responseHeaderTimeout
+
 	return &Client{
-		hc:           &http.Client{Timeout: httpRequestTimeout},
+		hc:           &http.Client{Transport: transport},
 		endpoint:     strings.TrimRight(cfg.Endpoint, "/"),
 		key:          cfg.Key,
 		timeout:      cfg.Timeout,
