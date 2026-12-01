@@ -1,0 +1,15 @@
+# gitleaks (`make secrets`): the default secret rules plus personal home directories, which leak
+# easily from tool output into docs and tests.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "personal-home-path"
+description = "Personal home directory; use a placeholder: /home/max/, C:\\Users\\<you>\\"
+regex = '''(?:/home/|[A-Za-z]:\\+Users\\+)([^\\/"'\s]+)[\\/]'''
+# The user name is the secret: the default allowlist ignores secrets that look like /home/... paths.
+secretGroup = 1
+keywords = ["/home/", "users"]
+
+[[rules.allowlists]]
+regexes = ['''^(max|runner|<you>)$''']

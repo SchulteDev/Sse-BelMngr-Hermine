@@ -1,0 +1,16 @@
+# Findings in history that stay (history is not rewritten): personal paths in an old README and
+# the patterns of a removed script. New findings are fixed, not added here.
+67b653fc8b2a661c6bbed8bc4f009d4a2cde98ab:README.md:personal-home-path:174
+67b653fc8b2a661c6bbed8bc4f009d4a2cde98ab:README.md:personal-home-path:175
+67b653fc8b2a661c6bbed8bc4f009d4a2cde98ab:README.md:personal-home-path:176
+67b653fc8b2a661c6bbed8bc4f009d4a2cde98ab:README.md:personal-home-path:188
+67b653fc8b2a661c6bbed8bc4f009d4a2cde98ab:README.md:personal-home-path:189
+9daa5ae2e3a217b0724e4ec5d1d63f402068ce2c:scripts/check-personal-paths.sh:personal-home-path:11
+9daa5ae2e3a217b0724e4ec5d1d63f402068ce2c:scripts/check-personal-paths.sh:personal-home-path:9
+b615515497f7981998402bf68188f9a8c3527d92:scripts/check-personal-paths.sh:personal-home-path:10
+b615515497f7981998402bf68188f9a8c3527d92:scripts/check-personal-paths.sh:personal-home-path:9
+c085946093baa4a3c116efefd8e83b1bd48b4e7d:README.md:personal-home-path:172
+c085946093baa4a3c116efefd8e83b1bd48b4e7d:README.md:personal-home-path:173
+c085946093baa4a3c116efefd8e83b1bd48b4e7d:README.md:personal-home-path:174
+c085946093baa4a3c116efefd8e83b1bd48b4e7d:README.md:personal-home-path:186
+c085946093baa4a3c116efefd8e83b1bd48b4e7d:README.md:personal-home-path:187

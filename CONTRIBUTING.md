@@ -64,6 +64,9 @@ test database in a temporary directory, never to real BelegManager data.
     -- podman run --init --pull=always -i --rm -e SONARQUBE_TOKEN -e SONARQUBE_ORG \
     -e SONARQUBE_TOOLSETS -e SONARQUBE_READ_ONLY docker.io/sonarsource/sonarqube-mcp
   ```
+- `make secrets` ([gitleaks](https://github.com/gitleaks/gitleaks), rules in
+  [`.gitleaks.toml`](.gitleaks.toml)) fails on secrets and personal home directories in commits and
+  changes; write paths with the placeholders `/home/max/` or `C:\Users\<you>\`.
 - Branch protection requires the CI jobs `test`, `lint`, `build` and `SonarCloud Code Analysis`;
   keep these job names (`make policy-check` guards the first three).
 

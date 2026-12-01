@@ -10,6 +10,7 @@ GO ?= go
 GOLANGCI_LINT ?= golangci-lint
 GOVULNCHECK ?= govulncheck
 GREMLINS ?= gremlins
+GITLEAKS ?= gitleaks
 
 # Tool versions (Renovate updates them via the "# renovate:" comments).
 # renovate: datasource=github-releases depName=golangci/golangci-lint
@@ -24,6 +25,8 @@ GO_TEST_COVERAGE_VERSION ?= v2.23.1
 X_TOOLS_VERSION ?= v0.53.0
 # renovate: datasource=go depName=golang.org/x/tools/gopls
 GOPLS_VERSION ?= v0.24.0
+# renovate: datasource=go depName=github.com/zricethezav/gitleaks/v8
+GITLEAKS_VERSION ?= v8.30.1
 
 # Builds tools with the Go from go.mod: `go install/run pkg@version` would otherwise use the Go the
 # tool's own go.mod asks for, and a tool built with an older Go refuses this module.
@@ -39,12 +42,13 @@ COVERPROFILE ?= coverage.out
 FUZZTIME ?= 10s
 
 .PHONY: help check quick fmt lint test cover mutation vuln tidy-check fix-check deadcode cross fuzz \
-	policy-check shellcheck hooks tools tool-golangci-lint tool-govulncheck tool-gremlins tool-gopls clean
+	secrets policy-check shellcheck hooks tools tool-golangci-lint tool-govulncheck tool-gremlins tool-gopls \
+	tool-gitleaks clean
 
 help: ## List the targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
 
-check: lint cover tidy-check fix-check deadcode cross policy-check shellcheck vuln ## Everything except mutation testing (definition of done; `make -j check` runs it in parallel)
+check: lint cover tidy-check fix-check deadcode cross secrets policy-check shellcheck vuln ## Everything except mutation testing (definition of done; `make -j check` runs it in parallel)
 
 quick: ## Fast gate: lint and tests without race/coverage (used by the Claude Code Stop hook)
 	$(GOLANGCI_LINT) run --allow-parallel-runners ./...
@@ -94,21 +98,26 @@ cross: ## Build for windows and darwin, compile the tests for windows
 fuzz: ## Fuzz the VAT rate parser for FUZZTIME (default 10s) as a smoke test
 	$(GO) test -run='^$$' -fuzz=FuzzParseVATRate -fuzztime=$(FUZZTIME) ./internal/docintel
 
-policy-check: ## Repository rules: no personal paths, the CI jobs branch protection requires
-	scripts/check-personal-paths.sh
+# gitleaks reads .gitleaks.toml and .gitleaksignore. Untracked files are scanned once staged.
+secrets: ## Secrets and personal paths (gitleaks) in all commits and in staged and unstaged changes
+	$(GITLEAKS) git --no-banner --redact -v .
+	$(GITLEAKS) git --no-banner --redact -v --staged .
+	$(GITLEAKS) git --no-banner --redact -v --pre-commit .
+
+policy-check: ## ci.yml has the CI jobs that branch protection requires
 	@for job in lint test build; do \
 		grep -qE "^  $$job:" .github/workflows/ci.yml || { echo "ci.yml lacks the required job $$job" >&2; exit 1; }; \
 	done
 
 shellcheck: ## shellcheck the bash scripts and hooks (.shellcheckrc); skipped with a hint if not installed
 	@command -v shellcheck >/dev/null 2>&1 || { echo "shellcheck not installed (e.g. apt install shellcheck): skipped" >&2; exit 0; }; \
-		shellcheck -x .claude/hooks/*.sh .githooks/* scripts/*.sh
+		shellcheck -x .claude/hooks/*.sh .githooks/*
 
 hooks: ## Use the repository's git hooks (.githooks)
 	git config core.hooksPath .githooks
 	@echo "git hooks enabled: $$(git config core.hooksPath)"
 
-tools: tool-golangci-lint tool-govulncheck tool-gremlins tool-gopls ## Install golangci-lint, govulncheck, gremlins and gopls in the pinned versions (built with the go.mod Go)
+tools: tool-golangci-lint tool-govulncheck tool-gremlins tool-gopls tool-gitleaks ## Install golangci-lint, govulncheck, gremlins, gopls and gitleaks in the pinned versions (built with the go.mod Go)
 
 tool-golangci-lint:
 	$(TOOLCHAIN) $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
@@ -118,6 +127,8 @@ tool-gremlins:
 	$(TOOLCHAIN) $(GO) install github.com/go-gremlins/gremlins/cmd/gremlins@$(GREMLINS_VERSION)
 tool-gopls:
 	$(TOOLCHAIN) $(GO) install golang.org/x/tools/gopls@$(GOPLS_VERSION)
+tool-gitleaks:
+	$(TOOLCHAIN) $(GO) install github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION)
 
 clean: ## Remove generated reports and binaries
 	rm -rf $(COVERPROFILE) report.xml bin/ dist/

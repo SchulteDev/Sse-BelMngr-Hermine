@@ -31,10 +31,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Install golangci-lint
-        run: make tool-golangci-lint
+      - name: Install golangci-lint and gitleaks
+        run: make tool-golangci-lint tool-gitleaks
       - name: Lint and repository checks
-        run: make -j --output-sync=target lint tidy-check fix-check deadcode policy-check shellcheck fuzz
+        run: make -j --output-sync=target lint tidy-check fix-check deadcode secrets policy-check shellcheck fuzz
 
   unit-tests:
     name: test (${{ matrix.os }})
