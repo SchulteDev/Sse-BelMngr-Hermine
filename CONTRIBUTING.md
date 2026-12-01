@@ -74,6 +74,11 @@ weekly (Monday 10:00 UTC):
 
 [`release-please.yml`](.github/workflows/release-please.yml) runs on pushes to `main`: release-please
 maintains the release PR, and when a release is created the GoReleaser job publishes the artifacts.
+A release PR opened with the default `GITHUB_TOKEN` triggers no workflows and so gets no status
+checks. To get them, create a GitHub App with *Contents* and *Pull requests* read/write
+permission, install it on this repository, and set the repository variable
+`RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY`; the workflow then uses the
+App's token.
 
 All actions are pinned by commit SHA; Renovate keeps them, the Go modules and the pinned tool
 versions up to date.
