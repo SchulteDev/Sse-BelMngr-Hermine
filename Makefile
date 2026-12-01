@@ -46,7 +46,7 @@ FUZZTIME ?= 10s
 	tool-gopls tool-gitleaks
 
 help: ## List the targets
-	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
+	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
 
 check: lint cover tidy-check fix-check deadcode cross secrets policy-check shellcheck vuln ## Everything except mutation testing (definition of done; `make -j check` runs it in parallel)
 
@@ -111,9 +111,13 @@ policy-check: ## ci.yml has the CI jobs that branch protection requires
 		grep -qE "^  $$job:" .github/workflows/ci.yml || { echo "ci.yml lacks the required job $$job" >&2; exit 1; }; \
 	done
 
-shellcheck: ## shellcheck the bash scripts and hooks (.shellcheckrc); skipped with a hint if not installed
-	@command -v shellcheck >/dev/null 2>&1 || { echo "shellcheck not installed (e.g. apt install shellcheck): skipped" >&2; exit 0; }; \
-		shellcheck -x .claude/hooks/*.sh .githooks/*
+# Missing shellcheck fails where CI is set (GitHub Actions sets CI=true), else it is skipped.
+shellcheck: ## shellcheck the bash scripts and hooks (.shellcheckrc); skipped with a hint if not installed, except in CI
+	@if ! command -v shellcheck >/dev/null 2>&1; then \
+		if [ -n "$${CI:-}" ]; then echo "shellcheck not installed, required in CI" >&2; exit 1; fi; \
+		echo "shellcheck not installed (e.g. apt install shellcheck): skipped" >&2; exit 0; \
+	fi; \
+	shellcheck -x .claude/hooks/*.sh .githooks/*
 
 hooks: ## Use the repository's git hooks (.githooks)
 	git config core.hooksPath .githooks
