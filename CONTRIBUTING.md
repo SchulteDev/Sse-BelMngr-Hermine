@@ -12,8 +12,8 @@ Issues and pull requests are welcome; for larger changes, open an issue first. H
   into `$(go env GOPATH)/bin` (put it on your PATH), built with the module's Go (a golangci-lint
   built with an older Go refuses this module).
 - `make hooks` enables the git hooks in [`.githooks`](.githooks): `pre-commit` runs golangci-lint
-  when Go files are staged, `commit-msg` enforces Conventional Commits, `pre-push` runs `make -j check` (plus
-  `make mutation` after `git config hooks.mutation true`; skip once with `git push --no-verify`).
+  when Go files are staged, `commit-msg` enforces Conventional Commits, `pre-push` runs `make -j check` (skip
+  once with `git push --no-verify`). Mutation testing runs in CI; locally on demand with `make mutation`.
 - Claude Code: install the `gopls-lsp@claude-plugins-official` plugin (needs `gopls` from
   `make tools`) and approve the project hooks; what they do: [`CLAUDE.md`](CLAUDE.md). The LSP
   reminder hook also needs `node`.
