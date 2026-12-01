@@ -72,24 +72,35 @@ func (t *Tx) Rollback() error {
 }
 
 // CreateOrUpdateBeleg updates the Beleg of an already imported file or creates a new one. A file counts as
-// already imported if exactly one non-deleted BmDoc_Asset has its base name as internalPath and the file of
-// that name in the data directory has the same content (SHA-256). Otherwise the file is copied into the data
-// directory and a BmDoc_Asset, a BmDoc_Beleg and their link are created.
+// already imported if a non-deleted BmDoc_Asset named like it (by name or internalPath, so copies stored with a
+// time suffix are found too) refers to a file in the data directory with the same content (SHA-256). If that asset
+// has no Beleg yet (e.g. a document BelegManager holds unassigned), a new Beleg is created and linked to it.
+// Otherwise the file is copied into the data directory and a BmDoc_Asset, a BmDoc_Beleg and their link are created.
 func (t *Tx) CreateOrUpdateBeleg(ctx context.Context, filePath string, data BelegData) (*Beleg, error) {
 	fileBaseName := filepath.Base(filePath)
-	assets, findAssetErr := t.repo.findAssetsByInternalPath(ctx, fileBaseName)
+	assets, findAssetErr := t.repo.findAssetsByFileName(ctx, fileBaseName)
 	if findAssetErr != nil {
 		return nil, findAssetErr
 	}
 
-	if len(assets) == 1 && !assets[0].IsDeleted() {
-		sameContent, compareErr := t.isAlreadyImported(filePath, fileBaseName)
+	for _, asset := range assets {
+		if asset.IsDeleted() || asset.InternalPath == nil || !filepath.IsLocal(*asset.InternalPath) {
+			continue
+		}
+		sameContent, compareErr := t.isAlreadyImported(filePath, *asset.InternalPath)
 		if compareErr != nil {
 			return nil, compareErr
 		}
-		if sameContent {
-			return t.repo.updateBeleg(ctx, data, assets[0])
+		if !sameContent {
+			continue
 		}
+
+		beleg, updateErr := t.repo.updateBeleg(ctx, data, asset)
+		if errors.Is(updateErr, errBelegNotFound) {
+			return t.createBelegForAsset(ctx, data, asset)
+		}
+
+		return beleg, updateErr
 	}
 
 	return t.createBelegWithLinkedAsset(ctx, filePath, data)
@@ -122,6 +133,21 @@ func (t *Tx) createBelegWithLinkedAsset(ctx context.Context, filePath string, da
 	}
 
 	logctx.From(ctx).InfoContext(ctx, "New Beleg created",
+		slog.Any(logFieldBelegID, beleg.ID), slog.String(logFieldBelegName, beleg.Name))
+	return beleg, nil
+}
+
+// createBelegForAsset creates a Beleg for an asset that already exists in the data directory and links them.
+func (t *Tx) createBelegForAsset(ctx context.Context, data BelegData, asset *Asset) (*Beleg, error) {
+	beleg, createBelegErr := t.repo.createBeleg(ctx, data)
+	if createBelegErr != nil {
+		return nil, createBelegErr
+	}
+	if createLinkErr := t.repo.createIgnoreLink(ctx, asset.UUID, beleg.UUID); createLinkErr != nil {
+		return nil, createLinkErr
+	}
+
+	logctx.From(ctx).InfoContext(ctx, "New Beleg created for existing asset",
 		slog.Any(logFieldBelegID, beleg.ID), slog.String(logFieldBelegName, beleg.Name))
 	return beleg, nil
 }

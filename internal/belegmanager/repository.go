@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	insertBmDocAssetQuery               = "INSERT OR IGNORE INTO BmDoc_Asset (uuid, name, docType, deleteState, docDate, timestampCreated, sync, needUpSync, needDownSync, targetDocType, ocrState, internalPath, fileSyncState) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
-	selectBmDocAssetByIDQuery           = "SELECT * FROM BmDoc_Asset WHERE id = ?"
-	selectBmDocAssetByInternalPathQuery = "SELECT * FROM BmDoc_Asset WHERE internalPath = ?"
+	insertBmDocAssetQuery           = "INSERT OR IGNORE INTO BmDoc_Asset (uuid, name, docType, deleteState, docDate, timestampCreated, sync, needUpSync, needDownSync, targetDocType, ocrState, internalPath, fileSyncState) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
+	selectBmDocAssetByIDQuery       = "SELECT * FROM BmDoc_Asset WHERE id = ?"
+	selectBmDocAssetByFileNameQuery = "SELECT * FROM BmDoc_Asset WHERE name = ? OR internalPath = ? ORDER BY id"
 
 	insertBmDocBelegQuery       = "INSERT OR IGNORE INTO BmDoc_Beleg (uuid, name, docType, deleteState, docDate, timestampCreated, sync, needUpSync, needDownSync, number, amount, netto, vat, comment, belegDate) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
 	updateBmDocBelegQuery       = "UPDATE BmDoc_Beleg SET name = ?, docDate = ?, number = ?, amount = ?, netto = ?, vat = ?, comment = ?, belegDate = ? WHERE id = ?"
@@ -75,10 +75,11 @@ func (r *repository) findLinksByBelegAsTarget(ctx context.Context, beleg *Beleg)
 	return result, nil
 }
 
-func (r *repository) findAssetsByInternalPath(ctx context.Context, internalPath string) ([]*Asset, error) {
+// findAssetsByFileName returns the assets whose name or internalPath is fileName, oldest first.
+func (r *repository) findAssetsByFileName(ctx context.Context, fileName string) ([]*Asset, error) {
 	assets := make([]*Asset, 0)
-	if err := r.q.SelectContext(ctx, &assets, selectBmDocAssetByInternalPathQuery, internalPath); err != nil {
-		return nil, fmt.Errorf("failed to search BmDoc_Asset by internalPath %s: %w", internalPath, err)
+	if err := r.q.SelectContext(ctx, &assets, selectBmDocAssetByFileNameQuery, fileName, fileName); err != nil {
+		return nil, fmt.Errorf("failed to search BmDoc_Asset by file name %s: %w", fileName, err)
 	}
 
 	return assets, nil

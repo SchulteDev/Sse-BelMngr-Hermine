@@ -16,8 +16,15 @@ import (
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
-// ErrNotAnInvoice is returned for analyzed documents that Document Intelligence did not classify as invoice.
-var ErrNotAnInvoice = errors.New("document is not an invoice")
+var (
+	// ErrNotAnInvoice is returned for analyzed documents that Document Intelligence did not classify as invoice.
+	ErrNotAnInvoice = errors.New("document is not an invoice")
+	// ErrNoDocument is returned for files in which Document Intelligence recognized no document.
+	ErrNoDocument = errors.New("no document recognized")
+	// ErrMultipleInvoices is returned for every invoice of a file after the first one: a file is stored as one
+	// BelegManager asset, which belongs to one Beleg.
+	ErrMultipleInvoices = errors.New("file contains more than one invoice, only the first one is imported")
+)
 
 // Analyzer analyzes a document file, e.g. *docintel.Client.
 type Analyzer interface {
@@ -115,13 +122,24 @@ func (im *Importer) processFile(ctx context.Context, rawFilePath string) []Resul
 		return []Result{{File: filePath, Err: analyzeErr}}
 	}
 
+	if len(analysisResult.Documents) == 0 {
+		fileLogger.WarnContext(ctx, "Failed to import file", slog.Any("error", ErrNoDocument))
+		return []Result{{File: filePath, Err: ErrNoDocument}}
+	}
+
 	results := make([]Result, 0, len(analysisResult.Documents))
+	invoiceImported := false
 	for i, document := range analysisResult.Documents {
 		result := Result{File: filePath, Document: &document}
 		docLogger := fileLogger.With(slog.Int("document", i+1))
 		docLogger.DebugContext(ctx, "File analyzed, importing document")
 
-		result.Beleg, result.Err = im.importDocument(logctx.With(ctx, docLogger), filePath, &document)
+		if invoiceImported && document.IsInvoice() {
+			result.Err = ErrMultipleInvoices
+		} else {
+			result.Beleg, result.Err = im.importDocument(logctx.With(ctx, docLogger), filePath, &document)
+			invoiceImported = invoiceImported || result.Err == nil
+		}
 		if result.Err != nil {
 			docLogger.WarnContext(ctx, "Failed to import document", slog.Any("error", result.Err))
 		} else {
@@ -170,11 +188,18 @@ func importInTx(ctx context.Context, tx Tx, filePath string, document *docintel.
 	if err != nil {
 		return nil, err
 	}
-	if err := tx.LinkCategory(ctx, document.ContentCommaSeparated(docintel.FieldCustomerName), beleg); err != nil {
-		return nil, fmt.Errorf("failed to link customer category: %w", err)
+	categories := []struct{ label, field string }{
+		{"customer", docintel.FieldCustomerName},
+		{"vendor", docintel.FieldVendorName},
 	}
-	if err := tx.LinkCategory(ctx, document.ContentCommaSeparated(docintel.FieldVendorName), beleg); err != nil {
-		return nil, fmt.Errorf("failed to link vendor category: %w", err)
+	for _, category := range categories {
+		categoryName := document.ContentCommaSeparated(category.field)
+		if categoryName == "" {
+			continue // no category without a name
+		}
+		if err := tx.LinkCategory(ctx, categoryName, beleg); err != nil {
+			return nil, fmt.Errorf("failed to link %s category: %w", category.label, err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err

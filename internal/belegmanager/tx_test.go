@@ -168,7 +168,7 @@ func assertBelegCreated(t *testing.T, store *Store, importedBeleg *Beleg, pathOf
 	t.Helper()
 
 	repo := newRepository(store.db, store.now)
-	bmDocAssets, findAssetErr := repo.findAssetsByInternalPath(t.Context(), filepath.Base(pathOfFileToImport))
+	bmDocAssets, findAssetErr := repo.findAssetsByFileName(t.Context(), filepath.Base(pathOfFileToImport))
 	require.NoError(t, findAssetErr)
 	require.Len(t, bmDocAssets, 1)
 
@@ -280,4 +280,69 @@ func Test_hashFile(t *testing.T) {
 
 	_, err = hashFile(os.Open(filepath.Join(t.TempDir(), "missing")))
 	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestTx_reimportOfCopyWithTimeSuffixUpdatesItsBeleg(t *testing.T) {
+	dataDir := t.TempDir()
+	copyDatabaseFixture(t, dataDir)
+	store := openStore(t, dataDir)
+	store.now = fakeClock(time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), time.Second)
+
+	_, firstErr := importInTx(t, store, writeFileToImport(t, "first invoice"), testBelegData())
+	require.NoError(t, firstErr)
+	// Same name, different content: stored with a time suffix.
+	secondFile := writeFileToImport(t, "other invoice")
+	secondBeleg, secondErr := importInTx(t, store, secondFile, testBelegData())
+	require.NoError(t, secondErr)
+	rowCountsBefore := countBmDocRows(t, store)
+
+	// when the second file is imported again
+	updatedData := testBelegData()
+	updatedData.Comment = "updated"
+	reimportedBeleg, reimportErr := importInTx(t, store, secondFile, updatedData)
+
+	// then its Beleg is updated, nothing new is created
+	require.NoError(t, reimportErr)
+	assert.Equal(t, secondBeleg.ID, reimportedBeleg.ID)
+	assert.Equal(t, "updated", *reimportedBeleg.Comment)
+	assert.Equal(t, rowCountsBefore, countBmDocRows(t, store))
+	entries, readDirErr := os.ReadDir(dataDir)
+	require.NoError(t, readDirErr)
+	assert.Len(t, entries, 3, "database and the two copies only")
+}
+
+func TestTx_reimportOfUnassignedAssetCreatesBelegForIt(t *testing.T) {
+	dataDir := t.TempDir()
+	copyDatabaseFixture(t, dataDir)
+	store := openStore(t, dataDir)
+	// An asset BelegManager holds without a Beleg, with its file in the data directory.
+	require.NoError(t, os.WriteFile(filepath.Join(dataDir, testFileName), []byte("invoice content"), 0o600))
+	assetUUID := newBmDocUUID()
+	_, insertErr := store.db.ExecContext(t.Context(), insertBmDocAssetQuery, assetUUID, testFileName, 4, 0, testInvoiceDate, testInvoiceDate, 1, 1, 0, 3, 0, testFileName, 2)
+	require.NoError(t, insertErr)
+
+	// when
+	beleg, importErr := importInTx(t, store, writeFileToImport(t, "invoice content"), testBelegData())
+
+	// then a Beleg is created and linked to the existing asset, the file is not copied again
+	require.NoError(t, importErr)
+	repo := newRepository(store.db, store.now)
+	links, linksErr := repo.findLinksByBelegAsTarget(t.Context(), beleg)
+	require.NoError(t, linksErr)
+	assert.Contains(t, sourceUUIDs(links), assetUUID)
+	assets, assetsErr := repo.findAssetsByFileName(t.Context(), testFileName)
+	require.NoError(t, assetsErr)
+	assert.Len(t, assets, 1)
+	entries, readDirErr := os.ReadDir(dataDir)
+	require.NoError(t, readDirErr)
+	assert.Len(t, entries, 2, "database and the existing file only")
+}
+
+func sourceUUIDs(links []Link) []string {
+	uuids := make([]string, 0, len(links))
+	for _, link := range links {
+		uuids = append(uuids, link.SourceUUID)
+	}
+
+	return uuids
 }

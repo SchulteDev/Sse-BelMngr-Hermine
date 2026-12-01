@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -218,6 +219,52 @@ func countCalls(calls []string, call string) int {
 	count := 0
 	for _, c := range calls {
 		if c == call {
+			count++
+		}
+	}
+
+	return count
+}
+
+func TestImporter_Run_importsOnlyTheFirstInvoiceOfAFile(t *testing.T) {
+	store := &fakeStore{}
+
+	results := New(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice, docintel.DocTypeInvoice)), store, 1).Run(t.Context(), []string{testFile})
+
+	require.Len(t, results, 2)
+	require.NoError(t, results[0].Err)
+	require.ErrorIs(t, results[1].Err, ErrMultipleInvoices)
+	assert.Nil(t, results[1].Beleg)
+	assert.Equal(t, 1, countCalls(store.recordedCalls(), "Begin"), "the second invoice must not overwrite the first")
+}
+
+func TestImporter_Run_reportsFilesWithoutDocument(t *testing.T) {
+	store := &fakeStore{}
+
+	results := New(staticAnalyzer(&docintel.AnalyzeResult{}), store, 1).Run(t.Context(), []string{testFile})
+
+	require.Len(t, results, 1, "the file must appear in the import log")
+	assert.Equal(t, testFile, results[0].File)
+	require.ErrorIs(t, results[0].Err, ErrNoDocument)
+	assert.Empty(t, store.recordedCalls())
+}
+
+func TestImporter_Run_skipsCategoriesWithoutName(t *testing.T) {
+	store := &fakeStore{}
+	result := invoiceResult(docintel.DocTypeInvoice)
+	delete(result.Documents[0].Fields, docintel.FieldCustomerName)
+
+	results := New(staticAnalyzer(result), store, 1).Run(t.Context(), []string{testFile})
+
+	require.NoError(t, results[0].Err)
+	assert.Equal(t, 1, countCallsWithPrefix(store.recordedCalls(), "LinkCategory "), "only the vendor is linked")
+	assert.Contains(t, store.recordedCalls(), "LinkCategory Vendor")
+}
+
+func countCallsWithPrefix(calls []string, prefix string) int {
+	count := 0
+	for _, c := range calls {
+		if strings.HasPrefix(c, prefix) {
 			count++
 		}
 	}
