@@ -371,9 +371,12 @@ Windows Task Scheduler can detect them:
 | 1         | Error: the run did not start or was interrupted (configuration, database, backup, Ctrl-C)       |
 | 2         | The run completed, but documents failed (analysis, not an invoice, further invoices, database) |
 
-Check the warnings in the console and the `Status`/`Error` columns of the CSV import log. To undo
-a run, close BelegManager and replace `BelegManager.db4` with the backup taken at its start (and
-remove the files it copied into the data directory).
+Check the warnings in the console and the `Status`/`Error` columns of the CSV import log. A file
+with several invoices is only reported once: its first invoice is imported, so the next run skips the
+file. Split such files and import the parts.
+
+To undo a run, close BelegManager and replace `BelegManager.db4` with the backup taken at its start
+(and remove the files it copied into the data directory).
 
 ---
 

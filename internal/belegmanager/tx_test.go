@@ -427,6 +427,24 @@ func TestStore_FindImportedBeleg(t *testing.T) {
 		assert.Nil(t, found, "an unassigned asset still needs an analysis to get a Beleg")
 	})
 
+	t.Run("older asset unassigned, newer asset linked", func(t *testing.T) {
+		store, importedBeleg := setUp(t)
+		const newerInternalPath = "newer-copy.pdf"
+		require.NoError(t, os.WriteFile(filepath.Join(store.DataDir(), newerInternalPath), []byte("invoice content"), 0o600))
+		newerUUID := newBmDocUUID()
+		_, insertErr := store.db.ExecContext(t.Context(), insertBmDocAssetQuery, newerUUID, testFileName, 4, 0, testInvoiceDate, testInvoiceDate, 1, 1, 0, 3, 0, newerInternalPath, 2)
+		require.NoError(t, insertErr)
+		// Move the link of the Beleg from the older asset to the newer one.
+		_, linkErr := store.db.ExecContext(t.Context(), "UPDATE BmDoc_LinkTable SET sourceUuid = ? WHERE targetUuid = ? AND sourceUuid IN (SELECT uuid FROM BmDoc_Asset)", newerUUID, importedBeleg.UUID)
+		require.NoError(t, linkErr)
+
+		found, err := store.FindImportedBeleg(t.Context(), writeFileToImport(t, "invoice content"))
+
+		require.NoError(t, err)
+		require.NotNil(t, found, "the Beleg of any asset with the same content counts")
+		assert.Equal(t, importedBeleg.ID, found.ID)
+	})
+
 	t.Run("file to import missing", func(t *testing.T) {
 		store, _ := setUp(t)
 
