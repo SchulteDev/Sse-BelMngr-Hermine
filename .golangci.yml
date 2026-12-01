@@ -28,8 +28,3 @@ linters:
       - path: _test\.go
         linters:
           - funlen
-      - path: internal/cli/
-        linters:
-          - gochecknoglobals
-          - gochecknoinits
-          - forbidigo

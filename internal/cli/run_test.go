@@ -1,0 +1,33 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func Test_runImport_noFilesToImport(t *testing.T) {
+	var out bytes.Buffer
+	cmd := NewRootCommand(BuildInfo{})
+	cmd.SetOut(&out)
+	cfg := Config{FilesToImportGlob: filepath.Join(t.TempDir(), "*.pdf"), LogLevel: "info"}
+
+	require.NoError(t, runImport(t.Context(), cmd, cfg))
+	assert.Contains(t, out.String(), `msg="No files to import found"`)
+}
+
+func Test_runImport_invalidDatabase(t *testing.T) {
+	filesDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(filesDir, "invoice.pdf"), []byte("%PDF"), 0o600))
+	cmd := NewRootCommand(BuildInfo{})
+	cmd.SetOut(&bytes.Buffer{})
+	cfg := Config{FilesToImportGlob: filepath.Join(filesDir, "*.pdf"), BelegManagerDataDir: t.TempDir()}
+
+	err := runImport(t.Context(), cmd, cfg)
+
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
