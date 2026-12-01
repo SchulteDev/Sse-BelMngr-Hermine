@@ -76,6 +76,9 @@ re-import detection, transactions and exit codes: `docs/ARCHITECTURE.md` ("Key I
   `--beleg-manager-data-directory` (the default points at the real data).
 - Commits follow Conventional Commits; release-please derives versions and CHANGELOG.md from them
   (do not edit CHANGELOG.md by hand). Releases ship binaries via GoReleaser (`.goreleaser.yaml`).
+- Windows tests run only in CI (`make cross` just compiles them). Provoke errors portably (e.g. a
+  name escaping `os.Root` such as `../x`), not via permissions or file-as-directory paths; put
+  OS-specific tests in `_unix_test.go` / `_windows_test.go`.
 - GitHub Actions are pinned by commit SHA with a version comment; Renovate updates them.
 - Branch protection requires the checks `test`, `lint`, `build` and `SonarCloud Code Analysis`;
   keep these job names in `ci.yml` (`test` is the gate job over the OS matrix).

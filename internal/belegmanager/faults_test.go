@@ -277,10 +277,11 @@ func Test_fileFingerprint_matches_failures(t *testing.T) {
 	t.Run("existing file not accessible", func(t *testing.T) {
 		fingerprint := &fileFingerprint{path: writeFileToImport(t, "content"), size: int64(len("content"))}
 
-		// file.pdf is not a directory, so file.pdf/x can neither exist nor be reported as missing.
-		sameContent, err := fingerprint.matches(root, "file.pdf/x")
+		// os.Root refuses a name that escapes the data directory on every OS ("file.pdf/x" is
+		// ErrNotExist on Windows).
+		sameContent, err := fingerprint.matches(root, "../file.pdf")
 
-		require.ErrorContains(t, err, "failed to check for file file.pdf/x in the data directory")
+		require.ErrorContains(t, err, "failed to check for file ../file.pdf in the data directory")
 		assert.False(t, sameContent)
 	})
 
