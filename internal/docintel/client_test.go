@@ -2,6 +2,7 @@ package docintel
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -51,6 +52,9 @@ type fakeDIServer struct {
 	mu              sync.Mutex
 	analyzeRequests int
 	pollRequests    int
+	// analyzeBodies are the bodies of the analyze requests with their Content-Length.
+	analyzeBodies  [][]byte
+	contentLengths []int64
 }
 
 type fakeReply struct {
@@ -75,6 +79,10 @@ func (f *fakeDIServer) start() *httptest.Server {
 		var reply fakeReply
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == testAnalyzePath:
+			body, readErr := io.ReadAll(r.Body)
+			assert.NoError(f.t, readErr)
+			f.analyzeBodies = append(f.analyzeBodies, body)
+			f.contentLengths = append(f.contentLengths, r.ContentLength)
 			reply = fakeReply{status: http.StatusAccepted}
 			if f.analyzeRequests < len(f.analyzeReplies) {
 				reply = f.analyzeReplies[f.analyzeRequests]
@@ -307,4 +315,53 @@ func assertDelayWithJitter(t *testing.T, expected, actual time.Duration) {
 
 	assert.GreaterOrEqual(t, actual, expected)
 	assert.LessOrEqual(t, actual, expected+expected/jitterFractionDivisor)
+}
+
+func TestClient_streamsFileOnEveryAttempt(t *testing.T) {
+	tooManyRequests := fakeReply{status: http.StatusTooManyRequests, retryAfter: "0"}
+	fake := &fakeDIServer{
+		t:              t,
+		analyzeReplies: []fakeReply{tooManyRequests},
+		pollReplies:    []fakeReply{{status: http.StatusOK, body: testSucceededBodyJSON}},
+	}
+	client := newTestClient(fake.start().URL)
+	recordSleeps(client)
+
+	_, err := analyzeTestInvoice(t, client)
+
+	require.NoError(t, err)
+	invoice, readErr := os.ReadFile(filepath.Join(testDataDirectoryName, invoiceExampleFileName))
+	require.NoError(t, readErr)
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	require.Len(t, fake.analyzeBodies, 2)
+	for i, body := range fake.analyzeBodies {
+		assert.Equal(t, invoice, body, "attempt %d must send the whole file", i+1)
+		assert.EqualValues(t, len(invoice), fake.contentLengths[i], "attempt %d must send the Content-Length", i+1)
+	}
+}
+
+func TestClient_emptyFile(t *testing.T) {
+	fake := &fakeDIServer{t: t, pollReplies: []fakeReply{{status: http.StatusOK, body: testSucceededBodyJSON}}}
+	client := newTestClient(fake.start().URL)
+	emptyFile := filepath.Join(t.TempDir(), "empty.pdf")
+	require.NoError(t, os.WriteFile(emptyFile, nil, 0o600))
+
+	_, err := client.Analyze(t.Context(), emptyFile)
+
+	require.NoError(t, err)
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	assert.Equal(t, []int64{0}, fake.contentLengths)
+}
+
+func TestClient_missingFile(t *testing.T) {
+	fake := &fakeDIServer{t: t}
+	client := newTestClient(fake.start().URL)
+
+	_, err := client.Analyze(t.Context(), filepath.Join(t.TempDir(), "missing.pdf"))
+
+	require.ErrorIs(t, err, os.ErrNotExist)
+	analyzeRequests, _ := fake.requestCounts()
+	assert.Equal(t, 0, analyzeRequests, "nothing must be sent")
 }

@@ -3,7 +3,6 @@
 package docintel
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -136,19 +135,9 @@ func (c *Client) analyze(ctx context.Context, filePath string) (*AnalyzeResult, 
 }
 
 func (c *Client) enqueueAnalysis(ctx context.Context, filePath string) (*url.URL, error) {
-	fileContent, readFileErr := os.ReadFile(filePath)
-	if readFileErr != nil {
-		return nil, fmt.Errorf("failed to read file to analyze: %w", readFileErr)
-	}
-
 	diURL := fmt.Sprintf("%s/documentintelligence/documentModels/%s:analyze?api-version=%s", c.endpoint, modelID, APIVersion)
 	newRequest := func(ctx context.Context) (*http.Request, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, diURL, bytes.NewReader(fileContent))
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Content-Type", "application/octet-stream")
-		return req, nil
+		return newUploadRequest(ctx, diURL, filePath)
 	}
 
 	logctx.From(ctx).Log(ctx, logctx.LevelTrace, "Submitting file for analysis")
@@ -172,6 +161,35 @@ func (c *Client) enqueueAnalysis(ctx context.Context, filePath string) (*url.URL
 	}
 
 	return operationURL, nil
+}
+
+// newUploadRequest returns a POST request streaming the file at filePath as body. The file is opened anew for
+// every request, so that retries send the whole file again; the transport closes it after sending.
+func newUploadRequest(ctx context.Context, url, filePath string) (*http.Request, error) {
+	file, err := os.Open(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open file to analyze: %w", err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("failed to stat file to analyze: %w", err), file.Close())
+	}
+
+	var body io.ReadCloser = file
+	if info.Size() == 0 {
+		// A zero ContentLength with a non-nil body would mean "unknown length".
+		body = http.NoBody
+		_ = file.Close()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
+	if err != nil {
+		return nil, errors.Join(err, body.Close())
+	}
+	req.ContentLength = info.Size()
+	req.GetBody = func() (io.ReadCloser, error) { return os.Open(filePath) }
+	req.Header.Set("Content-Type", "application/octet-stream")
+
+	return req, nil
 }
 
 func (c *Client) pollUntilCompletion(ctx context.Context, pollingURL *url.URL) (*analysisStatus, error) {
