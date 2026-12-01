@@ -6,7 +6,7 @@ set -euo pipefail
 # shellcheck source=../scripts/go-env.sh
 . "$(git rev-parse --show-toplevel)/scripts/go-env.sh"
 
-[ -n "$(git diff --cached --name-only --diff-filter=ACMR -- '*.go')" ] || exit 0
+[[ -n $(git diff --cached --name-only --diff-filter=ACMR -- '*.go') ]] || exit 0
 
 if ! command -v golangci-lint >/dev/null 2>&1; then
 	echo "pre-commit: golangci-lint not found, lint not checked (CI will); run 'make tools'." >&2

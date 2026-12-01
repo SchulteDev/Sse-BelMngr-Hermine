@@ -11,6 +11,7 @@ hook_input() {
 # json_get PATH prints a field of $HOOK_INPUT, e.g. json_get .tool_input.command; empty if absent.
 # Uses python3 (jq is not available everywhere); returns 1 if python3 is missing.
 json_get() {
+	local path=$1
 	if ! command -v python3 >/dev/null 2>&1; then
 		echo "hook: python3 not found, cannot read the hook payload" >&2
 		return 1
@@ -23,13 +24,14 @@ for key in sys.argv[1].lstrip(".").split("."):
 if isinstance(value, bool):
     value = str(value).lower()
 print("" if value is None else value)
-' "$1" <<<"$HOOK_INPUT"
+' "$path" <<<"$HOOK_INPUT"
 }
 
 # emit_context EVENT TEXT prints TEXT as additionalContext for Claude (hookSpecificOutput JSON).
 emit_context() {
+	local event=$1 text=$2
 	python3 -c '
 import json, sys
 print(json.dumps({"hookSpecificOutput": {"hookEventName": sys.argv[1], "additionalContext": sys.argv[2]}}))
-' "$1" "$2"
+' "$event" "$text"
 }

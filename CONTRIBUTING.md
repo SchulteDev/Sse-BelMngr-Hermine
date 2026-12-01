@@ -7,7 +7,8 @@ Issues and pull requests are welcome; for larger changes, open an issue first. H
 
 - **Go** in the version from [`go.mod`](go.mod) (`GOTOOLCHAIN=auto`, the default, downloads it).
 - **GNU make** and **bash** (on Windows: Git Bash); **python3** for `make sonar`, `make test-hooks`
-  and the Claude Code hooks.
+  and the Claude Code hooks; **shellcheck** for `make shellcheck` (skipped with a hint if missing,
+  always run in CI).
 - `make tools` installs the linters and tools in the versions pinned in the [`Makefile`](Makefile),
   built with the module's Go (a golangci-lint built with an older Go refuses this module).
 - `make hooks` enables the git hooks in [`.githooks`](.githooks): `pre-commit` runs golangci-lint

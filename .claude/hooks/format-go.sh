@@ -13,10 +13,10 @@ case "$file" in
 *.go) ;;
 *) exit 0 ;;
 esac
-[ -f "$file" ] || exit 0
+[[ -f $file ]] || exit 0
 
 project=${CLAUDE_PROJECT_DIR:-$(git -C "$(dirname "$file")" rev-parse --show-toplevel 2>/dev/null)}
-[ -n "$project" ] || exit 0
+[[ -n $project ]] || exit 0
 project=$(realpath "$project")
 # Only files inside this repository; .golangci.yml is resolved from there.
 file=$(realpath "$file")
@@ -40,10 +40,10 @@ pkg=./$(dirname "${file#"$project"/}")
 limit=()
 command -v timeout >/dev/null 2>&1 && limit=(timeout 30)
 findings=$("${limit[@]}" golangci-lint run --allow-parallel-runners --show-stats=false "$pkg" 2>&1)
-[ -n "$findings" ] || exit 0
+[[ -n $findings ]] || exit 0
 
 lines=$(wc -l <<<"$findings")
-[ "$lines" -le 40 ] || findings="$(head -n 40 <<<"$findings")
+(( lines <= 40 )) || findings="$(head -n 40 <<<"$findings")
 ... $((lines - 40)) more lines; run: golangci-lint run $pkg"
 emit_context PostToolUse "golangci-lint findings in $pkg after editing $file. Fix them now (or say why one is a false positive):
 $findings"

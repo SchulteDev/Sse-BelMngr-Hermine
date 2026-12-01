@@ -58,7 +58,10 @@ expect() { # expect NAME CONDITION...
 	shift
 	if "$@"; then pass "$name"; else fail "$name (rc=$rc, stdout=${out:0:300}, stderr=${err:0:300})"; fi
 }
-contains() { [[ $1 == *"$2"* ]]; }
+contains() {
+	local haystack=$1 needle=$2
+	[[ $haystack == *"$needle"* ]]
+}
 
 echo "# guard-bash.sh"
 run "$hooks/guard-bash.sh" "$(json tool_input.command="ls ~/Dokumente/BelegManager-Daten")"
@@ -106,7 +109,7 @@ expect "nudges after a push that updated a ref" contains "$(context <<<"$out")" 
 
 echo "# lsp-nudge.mjs (advisory, smoke test)"
 node=$(command -v node || ls -d "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | tail -n 1)
-if [ -z "$node" ]; then
+if [[ -z $node ]]; then
 	echo "skip - node not found, lsp-nudge.mjs not tested"
 else
 	echo '{"type":"text","text":"no tool calls yet"}' >"$tmp/session.jsonl"
@@ -115,7 +118,7 @@ else
 	expect "nudges after a Go edit without LSP call" contains "$(context <<<"$out")" "has not called the LSP"
 fi
 
-if [ "$failures" -gt 0 ]; then
+if (( failures > 0 )); then
 	echo "$failures hook test(s) failed" >&2
 	exit 1
 fi

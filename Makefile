@@ -39,12 +39,12 @@ COVERPROFILE ?= coverage.out
 FUZZTIME ?= 10s
 
 .PHONY: help check quick fmt lint test cover mutation vuln tidy-check fix-check deadcode cross fuzz \
-	policy-check test-hooks sonar hooks tools tool-golangci-lint tool-govulncheck tool-gremlins tool-gopls clean
+	policy-check shellcheck test-hooks sonar hooks tools tool-golangci-lint tool-govulncheck tool-gremlins tool-gopls clean
 
 help: ## List the targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
 
-check: lint cover tidy-check fix-check deadcode cross policy-check test-hooks vuln ## Everything except mutation testing (definition of done; `make -j check` runs it in parallel)
+check: lint cover tidy-check fix-check deadcode cross policy-check shellcheck test-hooks vuln ## Everything except mutation testing (definition of done; `make -j check` runs it in parallel)
 
 quick: ## Fast gate: lint and tests without race/coverage (used by the Claude Code Stop hook)
 	$(GOLANGCI_LINT) run --allow-parallel-runners ./...
@@ -99,6 +99,10 @@ policy-check: ## Repository rules: no personal paths, the CI jobs branch protect
 	@for job in lint test build; do \
 		grep -qE "^  $$job:" .github/workflows/ci.yml || { echo "ci.yml lacks the required job $$job" >&2; exit 1; }; \
 	done
+
+shellcheck: ## shellcheck the bash scripts and hooks (.shellcheckrc); skipped with a hint if not installed
+	@command -v shellcheck >/dev/null 2>&1 || { echo "shellcheck not installed (e.g. apt install shellcheck): skipped" >&2; exit 0; }; \
+		shellcheck -x .claude/hooks/*.sh .githooks/* scripts/*.sh
 
 test-hooks: ## Pipe tests for the Claude Code hooks in .claude/hooks
 	scripts/test-hooks.sh

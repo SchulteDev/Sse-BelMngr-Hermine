@@ -9,10 +9,10 @@ set -uo pipefail
 hook_input
 
 # Already continuing because of this hook: do not loop.
-[ "$(json_get .stop_hook_active)" = true ] && exit 0
+[[ $(json_get .stop_hook_active) == true ]] && exit 0
 
 cd "${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}" || exit 0
-[ -n "$(git status --porcelain -- '*.go' go.mod go.sum 2>/dev/null)" ] || exit 0
+[[ -n $(git status --porcelain -- '*.go' go.mod go.sum 2>/dev/null) ]] || exit 0
 
 for tool in go make golangci-lint; do
 	if ! command -v "$tool" >/dev/null 2>&1; then

@@ -17,7 +17,10 @@ if ! command -v python3 >/dev/null 2>&1; then
 	exit 1
 fi
 
-property() { sed -n "s/^$1=//p" sonar-project.properties; }
+property() {
+	local key=$1
+	sed -n "s/^$key=//p" sonar-project.properties
+}
 export SONAR_PROJECT=${SONAR_PROJECT:-$(property sonar.projectKey)}
 export SONAR_HOST=${SONAR_HOST:-https://sonarcloud.io}
 export PR=${PR:-}

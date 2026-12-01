@@ -34,7 +34,7 @@ jobs:
       - name: Install golangci-lint
         run: make tool-golangci-lint
       - name: Lint and repository checks
-        run: make -j --output-sync=target lint tidy-check fix-check deadcode policy-check test-hooks fuzz
+        run: make -j --output-sync=target lint tidy-check fix-check deadcode policy-check shellcheck test-hooks fuzz
 
   unit-tests:
     name: test (${{ matrix.os }})

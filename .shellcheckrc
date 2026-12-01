@@ -1,0 +1,2 @@
+# Mirrors SonarQube Cloud shell:S7688 ("use [[ instead of [") for the bash scripts and hooks.
+enable=require-double-brackets

@@ -10,7 +10,7 @@ hook_input
 cmd=$(json_get .tool_input.command) || exit 0
 # git, global options (-C <dir>, -c <k=v>, --no-pager, ...), then push and its arguments.
 push=$(grep -oE '(^|[[:space:];&|(])git([[:space:]]+(-[Cc][[:space:]]+[^[:space:]]+|--?[[:alnum:]_-]+(=[^[:space:]]+)?))*[[:space:]]+push([[:space:]][^;&|]*|$)' <<<"$cmd" | head -n 1)
-[ -n "$push" ] || exit 0
+[[ -n $push ]] || exit 0
 # A dry run pushes nothing.
 grep -qE '[[:space:]](--dry-run|-n)([[:space:]]|$)' <<<"$push" && exit 0
 

@@ -11,7 +11,7 @@ if ! make -j check; then
 	echo "pre-push: 'make check' failed; fix the first failing target above (re-run it alone, e.g. 'make lint')." >&2
 	exit 1
 fi
-if [ "$(git config --bool hooks.mutation || true)" = true ]; then
+if [[ $(git config --bool hooks.mutation || true) == true ]]; then
 	if ! make mutation; then
 		echo "pre-push: 'make mutation' failed: add tests that kill the surviving mutants listed above." >&2
 		exit 1
