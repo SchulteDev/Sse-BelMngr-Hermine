@@ -1,8 +1,11 @@
 package docintel
 
 import (
+	"math"
+	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -228,4 +231,47 @@ func TestDocument_IsInvoice(t *testing.T) {
 func TestDocument_IsInvoice_not(t *testing.T) {
 	diDoc := Document{}
 	require.False(t, diDoc.IsInvoice())
+}
+
+func TestParseVATRate(t *testing.T) {
+	tests := map[string]float64{
+		"19%":    19,
+		"19 %":   19,
+		"19,0%.": 19,
+		"7 %":    7,
+		"7,5%":   7.5,
+		"16.0 %": 16,
+		"0%":     0,
+	}
+	for input, expected := range tests {
+		vat, err := ParseVATRate(input)
+		require.NoError(t, err, input)
+		assert.InDelta(t, expected, vat, 0, input)
+	}
+
+	for _, invalid := range []string{"", "%", "Invalid%", "MwSt. 19%", " 19%"} {
+		_, err := ParseVATRate(invalid)
+		require.Error(t, err, invalid)
+	}
+}
+
+// FuzzParseVATRate checks that ParseVATRate never panics and ignores everything from the first percent sign on.
+func FuzzParseVATRate(f *testing.F) {
+	for _, seed := range []string{"19%", "19 %", "19,0%.", "7 %", ""} {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, s string) {
+		vat, err := ParseVATRate(s)
+
+		before, _, found := strings.Cut(s, "%")
+		if !found {
+			return
+		}
+		vatBefore, errBefore := ParseVATRate(before)
+		require.Equal(t, err == nil, errBefore == nil, "%q and %q must both parse or both fail", s, before)
+		if err == nil {
+			assert.Equal(t, math.Float64bits(vatBefore), math.Float64bits(vat), "%q and %q must parse to the same rate", s, before)
+		}
+	})
 }
