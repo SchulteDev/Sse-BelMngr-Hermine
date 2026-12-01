@@ -10,11 +10,11 @@ database of the third-party desktop app "SteuerSparErklärung BelegManager" (Win
 
 ## Commands
 
-Go version comes from `go.mod` (`GOTOOLCHAIN=auto` downloads it). On this dev machine the system
-`go` is older, so put the downloaded toolchain first:
+Go version comes from `go.mod` (`GOTOOLCHAIN=auto` downloads it). If the system `go` is older, put
+the downloaded toolchain and the `make tools` binaries on the PATH (the hooks do the same):
 
 ```bash
-export PATH=$HOME/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.4.linux-amd64/bin:$PATH:$HOME/go/bin
+. scripts/go-env.sh
 ```
 
 The `Makefile` is the single entry point (`make help` lists targets); CI runs the same targets.
@@ -26,6 +26,9 @@ make mutation  # gremlins, slow (~1 min)
 make sonar     # SonarQube Cloud result for the branch (PR=<n>: pull request), after CI ran
 go test -race -run 'TestImporter_Run_belegManager' ./internal/importer   # single test
 ```
+
+`TestClient_Analyze_live` (internal/docintel) calls real Azure and is skipped unless `DI_ENDPOINT`
+and `DI_KEY` are set in the environment (the test does not read `.env`).
 
 Tools installed with a non-matching Go refuse this module ("built with go1.26"); `make tools`
 installs them in the pinned versions with the go.mod Go.
@@ -48,22 +51,17 @@ installs them in the pinned versions with the go.mod Go.
 - A broken or missing LSP is a finding: say so instead of silently falling back.
 - Subagents do not inherit this section: repeat it in their brief.
 
-`TestClient_Analyze_live` (internal/docintel) calls real Azure and is skipped unless `DI_ENDPOINT`
-and `DI_KEY` are set in the environment (the test does not read `.env`).
-
 ## Architecture (big picture)
 
 Packages (details: `docs/ARCHITECTURE.md`, decisions: `docs/adr/`):
 - `main.go` – signal.NotifyContext (Ctrl-C cancels, rolls back), build info via `-ldflags -X`.
 - `internal/cli` – cobra config (flag > env with `-`→`_` > default; `.env` in cwd; no viper, no
   config file, ADR 0007), default paths (Documents known folder / XDG), slog setup, run flow.
-- `internal/docintel` – raw REST client: submit, poll `Operation-Location`, retry 408/429/5xx with
-  backoff + `Retry-After`, per-document `--di-timeout`.
-- `internal/belegmanager` – `Store`: open + validate DB (schema **22003**, six `BmDoc_*` tables,
-  else refuse), `VACUUM INTO` backup `BelegManager-schultedevbackup-<yyyyMMddHHmmss.SSS>.db4`, opt-in
-  pruning (`--keep-backups`, default 0 = keep all). `Tx`: writes rows, removes copied files on rollback.
-- `internal/importer` – errgroup worker pool (`--concurrency`), single writer, one transaction per
-  document, invoice → Beleg mapping, `_import-log-<timestamp>.csv` in the data directory.
+- `internal/docintel` – raw REST client: submit, poll, retry, per-document `--di-timeout`.
+- `internal/belegmanager` – `Store`: open + validate DB (refuses other schema versions), `VACUUM INTO`
+  backup, opt-in pruning. `Tx`: writes rows, removes copied files on rollback.
+- `internal/importer` – worker pool (`--concurrency`), one database user at a time, one transaction
+  per document, invoice → Beleg mapping, CSV import log.
 - `internal/logctx` – slog logger in the context; errors are wrapped and logged once at the boundary.
 
 BelegManager owns the database schema; write rows exactly the way the app does. Data model,
