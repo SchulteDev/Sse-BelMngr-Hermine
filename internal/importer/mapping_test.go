@@ -16,7 +16,6 @@ func Test_comment(t *testing.T) {
 		name           string
 		documentFields map[string]docintel.Field
 		items          *[]docintel.Field
-		confidence     float64
 		expectedOutput string
 	}{
 		{
@@ -33,7 +32,6 @@ func Test_comment(t *testing.T) {
 				},
 				docintel.FieldInvoiceTotal: {Confidence: 0.95},
 			},
-			confidence:     0.95,
 			expectedOutput: "- Test item description" + prefixInvoiceTotalConfidence + "0.95",
 		},
 		{
@@ -55,7 +53,6 @@ func Test_comment(t *testing.T) {
 				},
 				docintel.FieldInvoiceTotal: {Confidence: 0.85},
 			},
-			confidence: 0.85,
 			expectedOutput: "- This description is longer than forty characters\n" +
 				"- Another very long description of an item, product, or whatever" + prefixInvoiceTotalConfidence + "0.85",
 		},
@@ -65,7 +62,6 @@ func Test_comment(t *testing.T) {
 				docintel.FieldItems:        {ValueArray: &[]docintel.FieldItem{}},
 				docintel.FieldInvoiceTotal: {Confidence: 1.0},
 			},
-			confidence:     1.0,
 			expectedOutput: prefixInvoiceTotalConfidence + "1.00",
 		},
 		{
@@ -81,23 +77,18 @@ func Test_comment(t *testing.T) {
 					},
 				},
 			},
-			confidence:     0.0,
 			expectedOutput: "- Item without confidence" + prefixInvoiceTotalConfidence + "-",
 		},
 		{
 			name:           "Missing Items field",
 			documentFields: map[string]docintel.Field{},
-			confidence:     0.95,
 			expectedOutput: prefixInvoiceTotalConfidence + "-",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := docintel.Document{
-				Fields:     tt.documentFields,
-				Confidence: tt.confidence,
-			}
+			d := docintel.Document{Fields: tt.documentFields}
 			c := comment(&d)
 
 			require.Equal(t, tt.expectedOutput, c)

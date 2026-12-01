@@ -47,8 +47,8 @@ func TestClient_Analyze_live(t *testing.T) {
 
 	require.NoError(t, analysisErr)
 	require.NotNil(t, diAr)
-	assert.Len(t, diAr.Documents, 1)
-	assert.NotEmpty(t, diAr.Content)
+	require.Len(t, diAr.Documents, 1)
+	assert.Equal(t, DocTypeInvoice, diAr.Documents[0].DocType)
 }
 
 // fakeDIServer answers analyze requests with 202 and polling requests with the next of pollResponses.
