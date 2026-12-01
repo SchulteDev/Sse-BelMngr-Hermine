@@ -1,6 +1,7 @@
 package belegmanager
 
 import (
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
@@ -80,7 +81,8 @@ func TestTx_createAndUpdateBeleg(t *testing.T) {
 	// when
 	updatedData := testBelegData()
 	updatedData.Comment = "updated"
-	reimportedBeleg, importErrUpdate := importInTx(t, store, filePath, updatedData)
+	// The same content in a file of the same name elsewhere counts as the same file.
+	reimportedBeleg, importErrUpdate := importInTx(t, store, writeFileToImport(t, "invoice content"), updatedData)
 	require.NoError(t, importErrUpdate)
 
 	// then
@@ -91,7 +93,7 @@ func TestTx_createAndUpdateBeleg(t *testing.T) {
 	assert.Len(t, entries, 2, "the file must not be copied again, only the database and the copy exist")
 }
 
-func TestTx_sameNameDifferentFileCreatesNewBeleg(t *testing.T) {
+func TestTx_sameNameAndSizeButDifferentContentCreatesNewBeleg(t *testing.T) {
 	dataDir := t.TempDir()
 	copyDatabaseFixture(t, dataDir)
 	store := openStore(t, dataDir)
@@ -99,7 +101,8 @@ func TestTx_sameNameDifferentFileCreatesNewBeleg(t *testing.T) {
 
 	firstBeleg, firstErr := importInTx(t, store, writeFileToImport(t, "first invoice"), testBelegData())
 	require.NoError(t, firstErr)
-	secondBeleg, secondErr := importInTx(t, store, writeFileToImport(t, "second invoice, other size"), testBelegData())
+	// Same name and size, different content.
+	secondBeleg, secondErr := importInTx(t, store, writeFileToImport(t, "other invoice"), testBelegData())
 	require.NoError(t, secondErr)
 
 	assert.NotEqual(t, firstBeleg.ID, secondBeleg.ID)
@@ -250,4 +253,31 @@ func assertDefaultEntity(t *testing.T, e Entity) {
 	assert.EqualValues(t, 1, *e.NeedUpSync)
 	assert.EqualValues(t, 0, *e.NeedDownSync)
 	assert.Nil(t, e.TimestampLastSync)
+}
+
+func TestTx_deletedAssetCreatesNewBeleg(t *testing.T) {
+	dataDir := t.TempDir()
+	copyDatabaseFixture(t, dataDir)
+	store := openStore(t, dataDir)
+	filePath := writeFileToImport(t, "invoice content")
+
+	firstBeleg, firstErr := importInTx(t, store, filePath, testBelegData())
+	require.NoError(t, firstErr)
+	_, execErr := store.db.ExecContext(t.Context(), "UPDATE BmDoc_Asset SET deleteState = 1")
+	require.NoError(t, execErr)
+	secondBeleg, secondErr := importInTx(t, store, filePath, testBelegData())
+	require.NoError(t, secondErr)
+
+	assert.NotEqual(t, firstBeleg.ID, secondBeleg.ID)
+}
+
+func Test_hashFile(t *testing.T) {
+	filePath := writeFileToImport(t, "abc")
+
+	hash, err := hashFile(os.Open(filePath))
+	require.NoError(t, err)
+	assert.Equal(t, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", hex.EncodeToString(hash))
+
+	_, err = hashFile(os.Open(filepath.Join(t.TempDir(), "missing")))
+	require.ErrorIs(t, err, os.ErrNotExist)
 }

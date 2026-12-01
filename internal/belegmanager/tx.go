@@ -1,10 +1,13 @@
 package belegmanager
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -69,27 +72,23 @@ func (t *Tx) Rollback() error {
 
 // CreateOrUpdateBeleg updates the Beleg of an already imported file or creates a new one. A file counts as
 // already imported if exactly one non-deleted BmDoc_Asset has its base name as internalPath and the file of
-// that name in the data directory has the same size. Otherwise the file is copied into the data directory and
-// a BmDoc_Asset, a BmDoc_Beleg and their link are created.
+// that name in the data directory has the same content (SHA-256). Otherwise the file is copied into the data
+// directory and a BmDoc_Asset, a BmDoc_Beleg and their link are created.
 func (t *Tx) CreateOrUpdateBeleg(ctx context.Context, filePath string, data BelegData) (*Beleg, error) {
-	fileToImportInfo, statErr := os.Stat(filePath)
-	if statErr != nil {
-		return nil, fmt.Errorf("failed to check for file to import: %w", statErr)
-	}
-
 	fileBaseName := filepath.Base(filePath)
-	existingFileInfo, existingStatErr := t.root.Stat(fileBaseName)
-	if existingStatErr != nil && !errors.Is(existingStatErr, os.ErrNotExist) {
-		return nil, fmt.Errorf("failed to check for file %s in the data directory: %w", fileBaseName, existingStatErr)
-	}
-
 	assets, findAssetErr := t.repo.findAssetsByInternalPath(ctx, fileBaseName)
 	if findAssetErr != nil {
 		return nil, findAssetErr
 	}
 
-	if len(assets) == 1 && !assets[0].IsDeleted() && existingFileInfo != nil && fileToImportInfo.Size() == existingFileInfo.Size() {
-		return t.repo.updateBeleg(ctx, data, assets[0])
+	if len(assets) == 1 && !assets[0].IsDeleted() {
+		sameContent, compareErr := t.isAlreadyImported(filePath, fileBaseName)
+		if compareErr != nil {
+			return nil, compareErr
+		}
+		if sameContent {
+			return t.repo.updateBeleg(ctx, data, assets[0])
+		}
 	}
 
 	return t.createBelegWithLinkedAsset(ctx, filePath, data)
@@ -124,4 +123,49 @@ func (t *Tx) createBelegWithLinkedAsset(ctx context.Context, filePath string, da
 	logctx.From(ctx).InfoContext(ctx, "New Beleg created",
 		slog.Any(logFieldBelegID, beleg.ID), slog.String(logFieldBelegName, beleg.Name))
 	return beleg, nil
+}
+
+// isAlreadyImported reports whether the data directory contains a file named name with the same content as the
+// file to import at filePath.
+func (t *Tx) isAlreadyImported(filePath, name string) (bool, error) {
+	fileToImportInfo, statErr := os.Stat(filePath)
+	if statErr != nil {
+		return false, fmt.Errorf("failed to check for file to import: %w", statErr)
+	}
+	existingFileInfo, existingStatErr := t.root.Stat(name)
+	if errors.Is(existingStatErr, os.ErrNotExist) {
+		return false, nil
+	}
+	if existingStatErr != nil {
+		return false, fmt.Errorf("failed to check for file %s in the data directory: %w", name, existingStatErr)
+	}
+	if fileToImportInfo.Size() != existingFileInfo.Size() {
+		return false, nil // cannot have the same content
+	}
+
+	fileToImportHash, hashErr := hashFile(os.Open(filePath))
+	if hashErr != nil {
+		return false, fmt.Errorf("failed to hash file to import: %w", hashErr)
+	}
+	existingFileHash, existingHashErr := hashFile(t.root.Open(name))
+	if existingHashErr != nil {
+		return false, fmt.Errorf("failed to hash file %s in the data directory: %w", name, existingHashErr)
+	}
+
+	return bytes.Equal(fileToImportHash, existingFileHash), nil
+}
+
+// hashFile returns the SHA-256 of the file opened by os.Open or os.Root.Open, and closes it.
+func hashFile(file *os.File, openErr error) ([]byte, error) {
+	if openErr != nil {
+		return nil, openErr
+	}
+
+	h := sha256.New()
+	_, copyErr := io.Copy(h, file)
+	if err := errors.Join(copyErr, file.Close()); err != nil {
+		return nil, err
+	}
+
+	return h.Sum(nil), nil
 }
