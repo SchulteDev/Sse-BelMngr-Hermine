@@ -21,8 +21,13 @@
       rangeStrategy: 'bump',
     },
     {
+      // Only the main module: in tools/, Renovate updates the modules of the `tool` directives (marked
+      // indirect) and skips the other indirect dependencies, which come with the tools.
       matchManagers: [
         'gomod',
+      ],
+      matchFileNames: [
+        'go.mod',
       ],
       matchDepTypes: [
         'indirect',
