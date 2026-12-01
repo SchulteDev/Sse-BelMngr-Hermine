@@ -44,7 +44,7 @@ func Test_exitCode_ofRootCommand(t *testing.T) {
 
 // requiredArgs returns the arguments for the required flags and the BelegManager data directory dataDir.
 func requiredArgs(dataDir string) []string {
-	return []string{"--" + flagDIKey, "k", "--" + flagDIEndpoint, "e", "--" + flagBelegManagerDataDir, dataDir}
+	return []string{"--" + flagDIKey, "k", "--" + flagDIEndpoint, "https://di.example", "--" + flagBelegManagerDataDir, dataDir}
 }
 
 func TestExecute(t *testing.T) {

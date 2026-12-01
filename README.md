@@ -117,7 +117,7 @@ directory on Linux and `~/Documents` on macOS; `--help` shows the resolved paths
 
 - **Precedence:** flag > environment variable > default. An empty variable counts as not set.
   Generic names such as `LOG_LEVEL` take effect even if they were set for other tools.
-- **Invalid values:** an invalid number or duration (e.g. `CONCURRENCY=many`) is an error; an
+- **Invalid values:** an invalid number, duration or endpoint URL (e.g. `CONCURRENCY=many`) is an error; an
   unknown log level falls back to `info` with a warning.
 - **`.env` file:** settings in a `.env` file in the **current working directory** are loaded on
   every run; variables already set in the environment win. There is no other config file (the former

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -127,7 +128,7 @@ func envVarName(flagName string) string {
 	return strings.ToUpper(strings.ReplaceAll(flagName, "-", "_"))
 }
 
-// validate checks the value ranges and that the BelegManager database exists.
+// validate checks the value ranges, the endpoint URL and that the BelegManager database exists.
 func (c *Config) validate() error {
 	var errs []error
 	if c.Concurrency < 1 {
@@ -139,6 +140,10 @@ func (c *Config) validate() error {
 	if c.KeepBackups < 0 {
 		errs = append(errs, fmt.Errorf("--keep-backups must not be negative, is %d", c.KeepBackups))
 	}
+	// Empty is reported by Cobra's check of the required flags, which runs after this validation.
+	if c.DIEndpoint != "" && !isHTTPURL(c.DIEndpoint) {
+		errs = append(errs, fmt.Errorf("--di-endpoint must be an http(s) URL like https://<resource>.cognitiveservices.azure.com/, is %q", c.DIEndpoint))
+	}
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
@@ -149,4 +154,11 @@ func (c *Config) validate() error {
 	}
 
 	return nil
+}
+
+// isHTTPURL reports whether s is an absolute http or https URL with a host.
+func isHTTPURL(s string) bool {
+	u, err := url.Parse(s)
+
+	return err == nil && u.Host != "" && (u.Scheme == "https" || u.Scheme == "http")
 }

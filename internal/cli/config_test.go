@@ -194,6 +194,19 @@ func TestConfig_validation(t *testing.T) {
 	require.ErrorContains(t, err, "BelegManager database file")
 }
 
+func TestConfig_validation_diEndpoint(t *testing.T) {
+	dataDir := isolateEnvironment(t)
+	for _, endpoint := range []string{"https://di.example", "http://localhost:8080/", "HTTPS://di.example"} {
+		_, err := executeForConfig(t, append(requiredArgs(dataDir), "--di-endpoint", endpoint)...)
+		require.NoError(t, err, endpoint)
+	}
+	for _, endpoint := range []string{"di.example", "ftp://di.example", "https://", "https:///path", "http://[::1", "file:///di"} {
+		_, err := executeForConfig(t, append(requiredArgs(dataDir), "--di-endpoint", endpoint)...)
+		require.ErrorContains(t, err, "--di-endpoint must be an http(s) URL", endpoint)
+		require.ErrorContains(t, err, endpoint)
+	}
+}
+
 func Test_applyEnvironment_returnsInvalidValueError(t *testing.T) {
 	t.Setenv("HERMINE_TEST_INT_FLAG", "not-a-number")
 	t.Setenv("HERMINE_TEST_STRING_FLAG", "from-env")
