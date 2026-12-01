@@ -265,6 +265,26 @@ func TestImporter_Run_importsOnlyTheFirstInvoiceOfAFile(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(logs.String(), "level=WARN"))
 }
 
+func TestImporter_Run_importsNoFurtherInvoiceAfterTheFirstFailed(t *testing.T) {
+	store := openBelegManagerStore(t)
+	db := openDatabase(t, store)
+	const deletedVendor = "Deleted Vendor"
+	_, insertErr := db.ExecContext(t.Context(),
+		"INSERT INTO BmDoc_Kategorie (uuid, name, docType, deleteState) VALUES ('{00000000-0000-0000-0000-000000000001}', ?, 1, 1)",
+		deletedVendor)
+	require.NoError(t, insertErr)
+	result := invoiceResult(docintel.DocTypeInvoice, docintel.DocTypeInvoice)
+	result.Documents[0].Fields = map[string]docintel.Field{docintel.FieldVendorName: {Content: deletedVendor}}
+
+	results := New(staticAnalyzer(result), store, 1).Run(t.Context(), []string{writeInputFile(t, testFile, "invoice")})
+
+	require.Len(t, results, 2)
+	require.ErrorContains(t, results[0].Err, "is deleted")
+	require.ErrorIs(t, results[1].Err, ErrMultipleInvoices)
+	assert.Nil(t, results[1].Beleg)
+	assert.Zero(t, countRows(t, db, "BmDoc_Beleg"), "the second invoice must not be imported in place of the first")
+}
+
 func TestImporter_Run_reportsFilesWithoutDocument(t *testing.T) {
 	store := openBelegManagerStore(t)
 	filePath := writeInputFile(t, testFile, "invoice")

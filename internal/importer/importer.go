@@ -102,18 +102,18 @@ func (im *Importer) processFile(ctx context.Context, rawFilePath string) []Resul
 	}
 
 	results := make([]Result, 0, len(analysisResult.Documents))
-	invoiceImported := false
+	invoiceAttempted := false
 	for i, document := range analysisResult.Documents {
 		result := Result{File: filePath, Document: &document}
 		docLogger := fileLogger.With(slog.Int("document", i+1))
 		docLogger.DebugContext(ctx, "File analyzed, importing document")
 
-		if invoiceImported && document.IsInvoice() {
+		if invoiceAttempted && document.IsInvoice() {
 			result.Err = ErrMultipleInvoices
 		} else {
 			result.Beleg, result.Err = im.importDocument(logctx.With(ctx, docLogger), filePath, &document, unassigned)
-			invoiceImported = invoiceImported || result.Err == nil
 		}
+		invoiceAttempted = invoiceAttempted || document.IsInvoice()
 		if result.Err != nil {
 			docLogger.WarnContext(ctx, "Failed to import document", slog.Any("error", result.Err))
 		} else {
