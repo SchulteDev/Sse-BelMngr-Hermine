@@ -1,3 +1,5 @@
+# SonarQube Cloud (CI) uses the profile "Sonar way comprehensive"; the comments "Sonar go:Sxxxx" name the rule a
+# setting mirrors, so its findings show up locally first. Sonar rules without a local linter are listed at the end.
 version: "2"
 linters:
   default: all
@@ -14,7 +16,6 @@ linters:
     - noinlineerr
     - noctx
     - paralleltest
-    - revive
     - testpackage
     - unqueryvet
     - varnamelen
@@ -27,11 +28,71 @@ linters:
       max-complexity: 15
       package-average: 0 # off: the per-function limit is what matters
     gocognit:
-      min-complexity: 15
+      min-complexity: 15 # Sonar go:S3776
     gocyclo:
       min-complexity: 15
     nestif:
       min-complexity: 4
+    # Sonar go:S4144 and the duplication condition of the quality gate (tests are excluded below, as in Sonar).
+    # dupl counts syntax nodes, not Sonar's tokens: 75 reports copies of roughly 15 lines and more.
+    dupl:
+      threshold: 75
+    # Sonar go:S1192 (threshold 3; Sonar does not analyse tests, see the exclusion below).
+    goconst:
+      min-occurrences: 3
+      ignore-calls: false # Sonar counts call arguments too
+      # goconst counts per package, Sonar per file; the slog key "error" is not one shared value.
+      ignore-string-values:
+        - ^error$
+    # Sonar go:S1134 (FIXME), go:S1135 (TODO).
+    godox:
+      keywords:
+        - TODO
+        - FIXME
+        - BUG
+    gocritic:
+      enabled-checks:
+        - paramTypeCombine # Sonar go:S8209
+        - boolExprSimplify # Sonar go:S1940
+        - builtinShadowDecl # Sonar go:S978
+        - emptyFallthrough
+    # Sonar go:S8159: one import block per file. Further mirrors without settings: containedctx (go:S8242),
+    # contextcheck (go:S8239), bodyclose (go:S8208), predeclared (go:S978).
+    grouper:
+      import-require-single-import: true
+    # Only rules that mirror a Sonar rule; everything else is covered by other linters.
+    revive:
+      rules:
+        - name: argument-limit # Sonar go:S107
+          arguments: [7]
+        - name: empty-block # Sonar go:S108
+        - name: blank-imports # Sonar go:S8184
+        - name: bool-literal-in-expr # Sonar go:S1125
+        - name: identical-branches # Sonar go:S3923
+        - name: identical-ifelseif-branches # Sonar go:S1871
+        - name: identical-switch-branches # Sonar go:S1871
+        - name: identical-ifelseif-conditions # Sonar go:S1862
+        - name: identical-switch-conditions # Sonar go:S1862
+        - name: duplicated-imports # Sonar go:S8213
+        - name: redundant-import-alias # Sonar go:S8213
+        - name: unreachable-code # Sonar go:S1763
+        - name: unsecure-url-scheme # Sonar go:S5332
+        - name: nested-structs # Sonar go:S8205
+        - name: var-naming # Sonar go:S100, go:S117 (underscores; initialisms as in Go style)
+    # Project conventions; context.Background also mirrors Sonar go:S8239. main.go is excepted below.
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^(fmt\.Print(f|ln)?|print|println)$
+          msg: log via slog (internal/logctx) or write to cmd.OutOrStdout()/cmd.ErrOrStderr()
+        - pattern: ^os\.Exit$
+          msg: only main.go exits; return an error or an exit code instead
+        - pattern: ^panic$
+          msg: return an error instead
+        - pattern: ^context\.(Background|TODO)$
+          msg: pass the caller's context (Sonar go:S8239); only main.go creates the root context
+        - pattern: ^os\.Chmod$
+          msg: permission bits do not apply on Windows; keep such tests in a _unix_test.go file
     funlen:
       lines: 60
       statements: 40
@@ -77,6 +138,8 @@ linters:
               desc: use log/slog with internal/logctx
             - pkg: log$
               desc: use log/slog with internal/logctx
+    # Sonar go:S2068, go:S6418, go:S6437 (G101), go:S2612 (G302, G306), go:S2077 (G201, G202), go:S2245 (G404),
+    # go:S4423, go:S4830, go:S5527 (G402), go:S4790, go:S5547 (G401, G405, G5xx), gosecurity:* (G204, G107, G70x).
     gosec:
       excludes:
         # A CLI opens the paths its user gives it (files to import, data directory, configuration home); writes
@@ -87,6 +150,14 @@ linters:
       - path: _test\.go
         linters:
           - funlen
+          - dupl # Sonar computes duplication without tests (sonar.exclusions)
+          - goconst # Sonar does not analyse tests (sonar.exclusions)
+      - path: _unix_test\.go$
+        linters:
+          - forbidigo # os.Chmod
+      - path: ^main\.go$
+        linters:
+          - forbidigo # main.go owns os.Exit and the root context
       # Tests create files with deliberate permissions in temporary directories.
       - path: _test\.go
         linters:
@@ -100,3 +171,11 @@ formatters:
     goimports:
       local-prefixes:
         - github.com/SchulteDev/Sse-BelMngr-Hermine
+
+# Sonar rules in "Sonar way comprehensive" without a local linter (reported only by SonarQube Cloud, see
+# `make sonar`): go:S1110 redundant parentheses, go:S1186 empty functions, go:S1313 hard-coded IP addresses,
+# go:S1479 switch with more than 30 cases, go:S2053 password hashing salt, go:S2092/go:S3330 cookie flags,
+# go:S2757 "=+" operators, go:S4036 PATH resolution of commands, go:S4663 empty multi-line comments, go:S5659 JWT
+# algorithms, go:S8168 transaction rollback, go:S8193 if short-statement variables, go:S8259 busy waiting,
+# go:S8261 check-then-create races. Covered by gofmt: go:S1116, go:S8174; by the compiler, staticcheck, govet:
+# go:S1656, go:S1764, go:S8166, go:S8188, go:S8197, go:S8206, go:S8210.
