@@ -136,7 +136,7 @@ func (im *Importer) processFile(ctx context.Context, rawFilePath string) []Resul
 
 // importDocument imports one analyzed document within a single transaction. On any error the transaction is
 // rolled back, which also removes a file already copied into the BelegManager directory.
-func (im *Importer) importDocument(ctx context.Context, filePath string, document *docintel.Document) (*belegmanager.Beleg, error) {
+func (im *Importer) importDocument(ctx context.Context, filePath string, document *docintel.Document) (_ *belegmanager.Beleg, err error) {
 	if !document.IsInvoice() {
 		return nil, fmt.Errorf("%w, but %q", ErrNotAnInvoice, document.DocType)
 	}
@@ -152,10 +152,12 @@ func (im *Importer) importDocument(ctx context.Context, filePath string, documen
 	if err != nil {
 		return nil, err
 	}
+	// Rolls back on every error path and on panic; after a successful Commit it does nothing.
+	defer func() { err = errors.Join(err, tx.Rollback()) }()
 
 	beleg, err := importInTx(ctx, tx, filePath, document)
 	if err != nil {
-		return nil, errors.Join(err, tx.Rollback())
+		return nil, err
 	}
 	logctx.From(ctx).DebugContext(ctx, "Transaction committed")
 
