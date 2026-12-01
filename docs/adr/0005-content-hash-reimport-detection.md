@@ -1,42 +1,34 @@
-# 5. Re-import detection by content hash
+# 5. Re-import detection by content hash, before the analysis
 
 - Status: Accepted
 - Date: 2026-12-01
 
 ## Context
 
-Users run Hermine repeatedly on the same import folder, so a file may be imported again. A
-re-import should update the existing Beleg rather than create a duplicate. Detection used to
-compare file name and size, which treats two different invoices with the same name and size as the
-same file. Copies stored with a time suffix (because the name was taken) were not found at all, and
-documents that BelegManager holds without a Beleg made the import fail.
+Users run Hermine repeatedly on the same import folder. Comparing file name and size treated
+different invoices with equal name and size as the same file, missed copies stored with a time
+suffix, and failed on documents BelegManager holds without a Beleg. Re-analyzing an unchanged file
+costs Azure calls, and overwriting its Beleg would lose edits made in BelegManager.
 
 ## Decision
 
-A file counts as already imported if a non-deleted `BmDoc_Asset` whose `name` or `internalPath`
-equals the file's base name refers to a file in the data directory with the same size and SHA-256.
-Candidates are checked oldest first.
+Before the analysis, `Store.FindImported` looks for non-deleted assets whose `name` or `internalPath`
+equals the file's base name and whose stored file has the same size and SHA-256, oldest first.
 
-- Match with a linked Beleg: update that Beleg with the new analysis.
-- Match without a Beleg (an unassigned asset): create a Beleg and link it to that asset.
+- One of them is linked to a Beleg (even a deleted one): skip the file; the Beleg is not touched.
+- Otherwise: analyze the file and link the new Beleg to the oldest match, unless the transaction
+  finds it linked in the meantime (by an identical file earlier in the run); then copy the file as a
+  new asset.
 - No match: copy the file and create a new asset, Beleg and link.
 
-A file is one asset with one Beleg, so only the first invoice of a multi-invoice file is imported;
-further invoices are reported (`ErrMultipleInvoices`) instead of overwriting the first Beleg.
+A file is one asset with one Beleg: only its first invoice is imported, further ones fail with
+`ErrMultipleInvoices`.
 
 ## Consequences
 
+- Unchanged re-imports cost nothing and keep manual edits; a Beleg deleted by the user is not
+  recreated.
 - No false matches between different files with equal name and size; renamed copies are found.
-- Hashing reads both files, which is negligible for invoice-sized files (sizes are compared first).
-- A re-import overwrites the Beleg's name, number, dates, amount, VAT and comment, including manual
-  edits made in BelegManager.
-- Identical content under a different file name is not detected and creates a new Beleg.
-
-## Update 2026-12
-
-The match is now checked once, before the analysis (`Store.FindImported`): if any matching asset
-(not only the oldest) is linked to a Beleg, the file is skipped and not sent to Azure again, and
-that Beleg is not touched, even if it is marked deleted. Unchanged re-imports therefore cost nothing
-and no longer overwrite manual edits made in BelegManager. The update path above is gone; an
-unassigned match is passed to `Tx.CreateBeleg`. The lookup is not repeated inside the transaction,
-so two identical files in one run (same name, e.g. in different folders) each get a Beleg.
+- Hashing reads both files (after a size check), negligible for invoices.
+- Identical content under another file name is not detected and creates a new Beleg.
+- Identical files in one run are deduplicated only if one is imported before the other is looked up.
