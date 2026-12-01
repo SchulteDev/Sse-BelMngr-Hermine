@@ -2,8 +2,10 @@ package belegmanager
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,4 +115,20 @@ func openRoot(t *testing.T, dir string) *os.Root {
 	t.Cleanup(func() { assert.NoError(t, root.Close()) })
 
 	return root
+}
+
+// failingCloser reads like its Reader, but fails to close.
+type failingCloser struct{ io.Reader }
+
+func (failingCloser) Close() error { return errInjected }
+
+func Test_copyIntoRoot_sourceCloseFailsLeavesNoCopy(t *testing.T) {
+	targetDirectory := t.TempDir()
+
+	_, err := copyIntoRoot(t.Context(), failingCloser{strings.NewReader("content")}, "invoice.pdf", openRoot(t, targetDirectory), time.Now())
+
+	require.ErrorIs(t, err, errInjected)
+	entries, readDirErr := os.ReadDir(targetDirectory)
+	require.NoError(t, readDirErr)
+	assert.Empty(t, entries)
 }
