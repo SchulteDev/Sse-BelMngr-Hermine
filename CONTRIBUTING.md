@@ -74,7 +74,7 @@ config, pass flags, e.g. `make cover COVERFLAGS=--threshold-total=80` or
 For Claude Code, `.claude/settings.json` adds hooks (`.claude/hooks/`): edited Go files are
 formatted, Bash commands that mention the real data directory or run the CLI without
 `--beleg-manager-data-directory` are blocked, and before Claude stops with changed Go files
-`make quick` (build, vet, lint, tests) must pass. The hooks need `jq` or `python3`.
+`make quick` (build, vet, lint, tests) must pass. The hooks need `python3` (no `jq`).
 
 ## Continuous Integration
 
