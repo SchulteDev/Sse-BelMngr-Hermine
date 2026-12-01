@@ -41,15 +41,18 @@ func writeFileToImport(t *testing.T, content string) string {
 	return filePath
 }
 
-// importInTx imports filePath with data and links the customer and vendor categories in one transaction.
+// importInTx imports filePath with data like the importer does (linked to the unassigned asset FindImported returns)
+// and links the customer and vendor categories in one transaction.
 func importInTx(t *testing.T, store *Store, filePath string, data BelegData) (*Beleg, error) {
 	t.Helper()
 
+	_, unassigned, findErr := store.FindImported(t.Context(), filePath)
+	require.NoError(t, findErr)
 	tx, beginErr := store.Begin(t.Context())
 	require.NoError(t, beginErr)
 	defer func() { assert.NoError(t, tx.Rollback()) }()
 
-	beleg, err := tx.CreateOrUpdateBeleg(t.Context(), filePath, data)
+	beleg, err := tx.CreateBeleg(t.Context(), filePath, data, unassigned)
 	if err != nil {
 		return nil, err
 	}
@@ -63,34 +66,16 @@ func importInTx(t *testing.T, store *Store, filePath string, data BelegData) (*B
 	return beleg, tx.Commit()
 }
 
-func TestTx_createAndUpdateBeleg(t *testing.T) {
-	// given
+func TestTx_CreateBeleg(t *testing.T) {
 	dataDir := t.TempDir()
 	copyDatabaseFixture(t, dataDir)
 	store := openStore(t, dataDir)
-	store.now = fakeClock(time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), time.Second)
 	filePath := writeFileToImport(t, "invoice content")
 
-	// when
-	importedBeleg, importErrInsert := importInTx(t, store, filePath, testBelegData())
-	require.NoError(t, importErrInsert)
+	importedBeleg, importErr := importInTx(t, store, filePath, testBelegData())
 
-	// then
-	createdBeleg := assertBelegCreated(t, store, importedBeleg, filePath)
-
-	// when
-	updatedData := testBelegData()
-	updatedData.Comment = "updated"
-	// The same content in a file of the same name elsewhere counts as the same file.
-	reimportedBeleg, importErrUpdate := importInTx(t, store, writeFileToImport(t, "invoice content"), updatedData)
-	require.NoError(t, importErrUpdate)
-
-	// then
-	assertBelegUpdate(t, store, createdBeleg, reimportedBeleg)
-	assert.Equal(t, "updated", *reimportedBeleg.Comment)
-	entries, readDirErr := os.ReadDir(dataDir)
-	require.NoError(t, readDirErr)
-	assert.Len(t, entries, 2, "the file must not be copied again, only the database and the copy exist")
+	require.NoError(t, importErr)
+	assertBelegCreated(t, store, importedBeleg, filePath)
 }
 
 func TestTx_sameNameAndSizeButDifferentContentCreatesNewBeleg(t *testing.T) {
@@ -143,7 +128,7 @@ func TestTx_rollbackAfterCommitKeepsFile(t *testing.T) {
 
 	tx, beginErr := store.Begin(t.Context())
 	require.NoError(t, beginErr)
-	_, createErr := tx.CreateOrUpdateBeleg(t.Context(), writeFileToImport(t, "invoice content"), testBelegData())
+	_, createErr := tx.CreateBeleg(t.Context(), writeFileToImport(t, "invoice content"), testBelegData(), nil)
 	require.NoError(t, createErr)
 	require.NoError(t, tx.Commit())
 
@@ -164,7 +149,7 @@ func countBmDocRows(t *testing.T, store *Store) map[string]int {
 	return counts
 }
 
-func assertBelegCreated(t *testing.T, store *Store, importedBeleg *Beleg, pathOfFileToImport string) *Beleg {
+func assertBelegCreated(t *testing.T, store *Store, importedBeleg *Beleg, pathOfFileToImport string) {
 	t.Helper()
 
 	repo := newRepository(store.db, store.now)
@@ -189,7 +174,7 @@ func assertBelegCreated(t *testing.T, store *Store, importedBeleg *Beleg, pathOf
 	require.NoError(t, readFinalBelegFileErr)
 	assert.Equal(t, originalFileContent, finalBelegFileContent, "The contents of the files should be equal")
 
-	beleg, findBelegErr := repo.findBelegByID(t.Context(), 1)
+	beleg, findBelegErr := repo.findBelegByAsset(t.Context(), docAsset)
 	require.NoError(t, findBelegErr)
 	require.EqualValues(t, 1, beleg.ID)
 	require.Equal(t, importedBeleg, beleg)
@@ -226,19 +211,6 @@ func assertBelegCreated(t *testing.T, store *Store, importedBeleg *Beleg, pathOf
 		sources = append(sources, link.SourceUUID)
 	}
 	assert.ElementsMatch(t, []string{docAsset.UUID, msCategory.UUID, ctsCategory.UUID}, sources)
-
-	return beleg
-}
-
-func assertBelegUpdate(t *testing.T, store *Store, belegBefore, reimportedBeleg *Beleg) {
-	t.Helper()
-
-	beleg, findBelegErr := newRepository(store.db, store.now).findBelegByID(t.Context(), 1)
-	require.NoError(t, findBelegErr)
-	require.EqualValues(t, 1, beleg.ID)
-	require.Equal(t, reimportedBeleg, beleg)
-	assertDefaultEntity(t, beleg.Entity)
-	assert.NotEqual(t, belegBefore.DocDate, beleg.DocDate)
 }
 
 func assertDefaultEntity(t *testing.T, e Entity) {
@@ -254,85 +226,46 @@ func assertDefaultEntity(t *testing.T, e Entity) {
 	assert.Nil(t, e.TimestampLastSync)
 }
 
-func TestTx_deletedAssetCreatesNewBeleg(t *testing.T) {
-	dataDir := t.TempDir()
-	copyDatabaseFixture(t, dataDir)
-	store := openStore(t, dataDir)
-	filePath := writeFileToImport(t, "invoice content")
-
-	firstBeleg, firstErr := importInTx(t, store, filePath, testBelegData())
-	require.NoError(t, firstErr)
-	_, execErr := store.db.ExecContext(t.Context(), "UPDATE BmDoc_Asset SET deleteState = 1")
-	require.NoError(t, execErr)
-	secondBeleg, secondErr := importInTx(t, store, filePath, testBelegData())
-	require.NoError(t, secondErr)
-
-	assert.NotEqual(t, firstBeleg.ID, secondBeleg.ID)
-}
-
 func Test_hashFile(t *testing.T) {
 	filePath := writeFileToImport(t, "abc")
 
-	hash, err := hashFile(os.Open(filePath))
+	hash, size, err := hashFile(os.Open(filePath))
 	require.NoError(t, err)
 	assert.Equal(t, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", hex.EncodeToString(hash))
+	assert.EqualValues(t, 3, size)
 
-	_, err = hashFile(os.Open(filepath.Join(t.TempDir(), "missing")))
+	_, _, err = hashFile(os.Open(filepath.Join(t.TempDir(), "missing")))
 	require.ErrorIs(t, err, os.ErrNotExist)
-}
-
-func TestTx_reimportOfCopyWithTimeSuffixUpdatesItsBeleg(t *testing.T) {
-	dataDir := t.TempDir()
-	copyDatabaseFixture(t, dataDir)
-	store := openStore(t, dataDir)
-	store.now = fakeClock(time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), time.Second)
-
-	_, firstErr := importInTx(t, store, writeFileToImport(t, "first invoice"), testBelegData())
-	require.NoError(t, firstErr)
-	// Same name, different content: stored with a time suffix.
-	secondFile := writeFileToImport(t, "other invoice")
-	secondBeleg, secondErr := importInTx(t, store, secondFile, testBelegData())
-	require.NoError(t, secondErr)
-	rowCountsBefore := countBmDocRows(t, store)
-
-	// when the second file is imported again
-	updatedData := testBelegData()
-	updatedData.Comment = "updated"
-	reimportedBeleg, reimportErr := importInTx(t, store, secondFile, updatedData)
-
-	// then its Beleg is updated, nothing new is created
-	require.NoError(t, reimportErr)
-	assert.Equal(t, secondBeleg.ID, reimportedBeleg.ID)
-	assert.Equal(t, "updated", *reimportedBeleg.Comment)
-	assert.Equal(t, rowCountsBefore, countBmDocRows(t, store))
-	entries, readDirErr := os.ReadDir(dataDir)
-	require.NoError(t, readDirErr)
-	assert.Len(t, entries, 3, "database and the two copies only")
 }
 
 func TestTx_reimportOfUnassignedAssetCreatesBelegForIt(t *testing.T) {
 	dataDir := t.TempDir()
 	copyDatabaseFixture(t, dataDir)
 	store := openStore(t, dataDir)
-	// An asset BelegManager holds without a Beleg, with its file in the data directory.
-	require.NoError(t, os.WriteFile(filepath.Join(dataDir, testFileName), []byte("invoice content"), 0o600))
-	assetUUID := newBmDocUUID()
-	_, insertErr := store.db.ExecContext(t.Context(), insertBmDocAssetQuery, assetUUID, testFileName, 4, 0, testInvoiceDate, testInvoiceDate, 1, 1, 0, 3, 0, testFileName, 2)
-	require.NoError(t, insertErr)
+	assetUUID := insertUnassignedAsset(t, store, testFileName)
 
 	// when
 	beleg, importErr := importInTx(t, store, writeFileToImport(t, "invoice content"), testBelegData())
 
 	// then a Beleg is created and linked to the existing asset, the file is not copied again
 	require.NoError(t, importErr)
-	repo := newRepository(store.db, store.now)
 	assert.Contains(t, sourceUUIDs(linksToBeleg(t, store, beleg)), assetUUID)
-	assets, assetsErr := repo.findAssetsByFileName(t.Context(), testFileName)
-	require.NoError(t, assetsErr)
-	assert.Len(t, assets, 1)
-	entries, readDirErr := os.ReadDir(dataDir)
-	require.NoError(t, readDirErr)
-	assert.Len(t, entries, 2, "database and the existing file only")
+	assert.Len(t, dumpBmDocTables(t, store)["BmDoc_Asset"], 1)
+	assert.ElementsMatch(t, []string{DatabaseFileName, testFileName}, dataDirFileNames(t, dataDir))
+}
+
+// insertUnassignedAsset stores "invoice content" as internalPath in the data directory and inserts a BmDoc_Asset
+// for it without a Beleg, as BelegManager holds a document not assigned yet. It returns the asset's UUID.
+func insertUnassignedAsset(t *testing.T, store *Store, internalPath string) string {
+	t.Helper()
+
+	require.NoError(t, os.WriteFile(filepath.Join(store.DataDir(), internalPath), []byte("invoice content"), 0o600))
+	assetUUID := newBmDocUUID()
+	_, insertErr := store.db.ExecContext(t.Context(), insertBmDocAssetQuery,
+		assetUUID, testFileName, 4, 0, testInvoiceDate, testInvoiceDate, 1, 1, 0, 3, 0, internalPath, 2)
+	require.NoError(t, insertErr)
+
+	return assetUUID
 }
 
 func sourceUUIDs(links []Link) []string {
@@ -344,26 +277,39 @@ func sourceUUIDs(links []Link) []string {
 	return uuids
 }
 
-func TestStore_FindImportedBeleg(t *testing.T) {
-	setUp := func(t *testing.T) (*Store, *Beleg) {
+func TestStore_FindImported(t *testing.T) {
+	newStore := func(t *testing.T) *Store {
 		t.Helper()
 		dataDir := t.TempDir()
 		copyDatabaseFixture(t, dataDir)
-		store := openStore(t, dataDir)
+
+		return openStore(t, dataDir)
+	}
+	setUp := func(t *testing.T) (*Store, *Beleg) {
+		t.Helper()
+		store := newStore(t)
 		beleg, importErr := importInTx(t, store, writeFileToImport(t, "invoice content"), testBelegData())
 		require.NoError(t, importErr)
 
 		return store, beleg
+	}
+	notFound := func(t *testing.T, store *Store, content string) {
+		t.Helper()
+		found, unassigned, err := store.FindImported(t.Context(), writeFileToImport(t, content))
+		require.NoError(t, err)
+		assert.Nil(t, found)
+		assert.Nil(t, unassigned)
 	}
 
 	t.Run("imported unchanged", func(t *testing.T) {
 		store, importedBeleg := setUp(t)
 
 		// The same content in a file of the same name elsewhere counts as the same file.
-		found, err := store.FindImportedBeleg(t.Context(), writeFileToImport(t, "invoice content"))
+		found, unassigned, err := store.FindImported(t.Context(), writeFileToImport(t, "invoice content"))
 
 		require.NoError(t, err)
 		assert.Equal(t, importedBeleg, found)
+		assert.Nil(t, unassigned)
 	})
 
 	t.Run("Beleg deleted in BelegManager", func(t *testing.T) {
@@ -371,7 +317,7 @@ func TestStore_FindImportedBeleg(t *testing.T) {
 		_, execErr := store.db.ExecContext(t.Context(), "UPDATE BmDoc_Beleg SET deleteState = 1")
 		require.NoError(t, execErr)
 
-		found, err := store.FindImportedBeleg(t.Context(), writeFileToImport(t, "invoice content"))
+		found, _, err := store.FindImported(t.Context(), writeFileToImport(t, "invoice content"))
 
 		require.NoError(t, err)
 		require.NotNil(t, found, "a deleted Beleg must not be created again")
@@ -379,13 +325,24 @@ func TestStore_FindImportedBeleg(t *testing.T) {
 		assert.True(t, found.IsDeleted())
 	})
 
+	t.Run("copy stored with time suffix", func(t *testing.T) {
+		store, _ := setUp(t)
+		// Same name, different content: stored with a time suffix and found by its internalPath.
+		otherFile := writeFileToImport(t, "other invoice")
+		otherBeleg, importErr := importInTx(t, store, otherFile, testBelegData())
+		require.NoError(t, importErr)
+
+		found, _, err := store.FindImported(t.Context(), otherFile)
+
+		require.NoError(t, err)
+		require.NotNil(t, found)
+		assert.Equal(t, otherBeleg.ID, found.ID)
+	})
+
 	t.Run("same name and size, different content", func(t *testing.T) {
 		store, _ := setUp(t)
 
-		found, err := store.FindImportedBeleg(t.Context(), writeFileToImport(t, "INVOICE content"))
-
-		require.NoError(t, err)
-		assert.Nil(t, found)
+		notFound(t, store, "INVOICE content")
 	})
 
 	t.Run("asset deleted", func(t *testing.T) {
@@ -393,61 +350,55 @@ func TestStore_FindImportedBeleg(t *testing.T) {
 		_, execErr := store.db.ExecContext(t.Context(), "UPDATE BmDoc_Asset SET deleteState = 1")
 		require.NoError(t, execErr)
 
-		found, err := store.FindImportedBeleg(t.Context(), writeFileToImport(t, "invoice content"))
-
-		require.NoError(t, err)
-		assert.Nil(t, found)
+		notFound(t, store, "invoice content")
 	})
 
 	t.Run("not imported", func(t *testing.T) {
-		dataDir := t.TempDir()
-		copyDatabaseFixture(t, dataDir)
-		store := openStore(t, dataDir)
-
-		found, err := store.FindImportedBeleg(t.Context(), writeFileToImport(t, "invoice content"))
-
-		require.NoError(t, err)
-		assert.Nil(t, found)
+		notFound(t, newStore(t), "invoice content")
 	})
 
-	t.Run("asset without Beleg", func(t *testing.T) {
-		dataDir := t.TempDir()
-		copyDatabaseFixture(t, dataDir)
-		store := openStore(t, dataDir)
-		require.NoError(t, os.WriteFile(filepath.Join(dataDir, testFileName), []byte("invoice content"), 0o600))
-		_, insertErr := store.db.ExecContext(t.Context(), insertBmDocAssetQuery, newBmDocUUID(), testFileName, 4, 0, testInvoiceDate, testInvoiceDate, 1, 1, 0, 3, 0, testFileName, 2)
-		require.NoError(t, insertErr)
+	t.Run("stored file missing", func(t *testing.T) {
+		store, _ := setUp(t)
+		require.NoError(t, os.Remove(filepath.Join(store.DataDir(), testFileName)))
 
-		found, err := store.FindImportedBeleg(t.Context(), writeFileToImport(t, "invoice content"))
+		notFound(t, store, "invoice content")
+	})
+
+	t.Run("assets without Beleg", func(t *testing.T) {
+		store := newStore(t)
+		olderUUID := insertUnassignedAsset(t, store, testFileName)
+		insertUnassignedAsset(t, store, "newer-copy.pdf")
+
+		found, unassigned, err := store.FindImported(t.Context(), writeFileToImport(t, "invoice content"))
 
 		require.NoError(t, err)
 		assert.Nil(t, found, "an unassigned asset still needs an analysis to get a Beleg")
+		require.NotNil(t, unassigned)
+		assert.Equal(t, olderUUID, unassigned.UUID, "the oldest one")
 	})
 
 	t.Run("older asset unassigned, newer asset linked", func(t *testing.T) {
 		store, importedBeleg := setUp(t)
-		const newerInternalPath = "newer-copy.pdf"
-		require.NoError(t, os.WriteFile(filepath.Join(store.DataDir(), newerInternalPath), []byte("invoice content"), 0o600))
-		newerUUID := newBmDocUUID()
-		_, insertErr := store.db.ExecContext(t.Context(), insertBmDocAssetQuery, newerUUID, testFileName, 4, 0, testInvoiceDate, testInvoiceDate, 1, 1, 0, 3, 0, newerInternalPath, 2)
-		require.NoError(t, insertErr)
+		newerUUID := insertUnassignedAsset(t, store, "newer-copy.pdf")
 		// Move the link of the Beleg from the older asset to the newer one.
 		_, linkErr := store.db.ExecContext(t.Context(), "UPDATE BmDoc_LinkTable SET sourceUuid = ? WHERE targetUuid = ? AND sourceUuid IN (SELECT uuid FROM BmDoc_Asset)", newerUUID, importedBeleg.UUID)
 		require.NoError(t, linkErr)
 
-		found, err := store.FindImportedBeleg(t.Context(), writeFileToImport(t, "invoice content"))
+		found, unassigned, err := store.FindImported(t.Context(), writeFileToImport(t, "invoice content"))
 
 		require.NoError(t, err)
 		require.NotNil(t, found, "the Beleg of any asset with the same content counts")
 		assert.Equal(t, importedBeleg.ID, found.ID)
+		assert.Nil(t, unassigned)
 	})
 
 	t.Run("file to import missing", func(t *testing.T) {
 		store, _ := setUp(t)
 
-		_, err := store.FindImportedBeleg(t.Context(), filepath.Join(t.TempDir(), testFileName))
+		_, _, err := store.FindImported(t.Context(), filepath.Join(t.TempDir(), testFileName))
 
 		require.ErrorIs(t, err, os.ErrNotExist)
+		require.ErrorContains(t, err, "failed to hash file to import")
 	})
 }
 

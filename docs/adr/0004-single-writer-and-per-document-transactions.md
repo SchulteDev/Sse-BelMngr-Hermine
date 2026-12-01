@@ -14,7 +14,7 @@ failed import could commit half-written rows and leave the copied file behind.
 
 - Analyze up to `--concurrency` files at a time (`errgroup.SetLimit`), but serialize all database
   access (writes and re-import lookups) with a one-slot semaphore that respects context cancellation.
-- Import each analyzed document in its own transaction: `Begin`, create or update the Beleg, link
+- Import each analyzed document in its own transaction: `Begin`, create the Beleg, link
   categories, `Commit`. `Rollback` is always deferred and is a no-op after `Commit`.
 - `belegmanager.Tx` records the files it copied into the data directory and removes them on
   `Rollback` (compensation for the non-transactional file system). All such writes go through an

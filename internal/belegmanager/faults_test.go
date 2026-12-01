@@ -61,21 +61,24 @@ func TestTx_databaseFailureLeavesNothingBehind(t *testing.T) {
 	const content = "invoice content"
 	scenarios := []struct {
 		name string
-		// given prepares the data directory before the import under test.
-		given func(t *testing.T, store *Store)
+		// given prepares the data directory before the import under test and returns the unassigned asset to
+		// link, if any.
+		given func(t *testing.T, store *Store) *Asset
 	}{
-		{name: "new file", given: func(*testing.T, *Store) {}},
-		{name: "re-import of an imported file", given: func(t *testing.T, store *Store) {
+		{name: "new file", given: func(*testing.T, *Store) *Asset { return nil }},
+		{name: "file name taken by another file", given: func(t *testing.T, store *Store) *Asset {
 			t.Helper()
-			_, err := importInTx(t, store, writeFileToImport(t, content), testBelegData())
+			_, err := importInTx(t, store, writeFileToImport(t, "other content"), testBelegData())
 			require.NoError(t, err)
+			return nil
 		}},
-		{name: "re-import of an unassigned asset", given: func(t *testing.T, store *Store) {
+		{name: "unassigned asset", given: func(t *testing.T, store *Store) *Asset {
 			t.Helper()
-			beleg, err := importInTx(t, store, writeFileToImport(t, content), testBelegData())
+			insertUnassignedAsset(t, store, testFileName)
+			_, unassigned, err := store.FindImported(t.Context(), writeFileToImport(t, content))
 			require.NoError(t, err)
-			_, execErr := store.db.ExecContext(t.Context(), "DELETE FROM BmDoc_LinkTable WHERE targetUuid = ?", beleg.UUID)
-			require.NoError(t, execErr)
+			require.NotNil(t, unassigned)
+			return unassigned
 		}},
 	}
 	for _, scenario := range scenarios {
@@ -84,10 +87,10 @@ func TestTx_databaseFailureLeavesNothingBehind(t *testing.T) {
 				dataDir := t.TempDir()
 				copyDatabaseFixture(t, dataDir)
 				store := openStore(t, dataDir)
-				scenario.given(t, store)
+				unassigned := scenario.given(t, store)
 				tablesBefore, filesBefore := dumpBmDocTables(t, store), dataDirFileNames(t, dataDir)
 
-				calls, err := importWithFailingDatabase(t, store, writeFileToImport(t, content), succeeding)
+				calls, err := importWithFailingDatabase(t, store, writeFileToImport(t, content), unassigned, succeeding)
 				if err == nil {
 					require.Positive(t, succeeding, "the import must use the database")
 					require.Equal(t, succeeding, calls, "the import succeeds once no call fails")
@@ -104,7 +107,7 @@ func TestTx_databaseFailureLeavesNothingBehind(t *testing.T) {
 
 // importWithFailingDatabase imports filePath like importInTx, but only the first succeeding database calls
 // succeed. It returns the number of database calls and the error of the import; on error it rolls back.
-func importWithFailingDatabase(t *testing.T, store *Store, filePath string, succeeding int) (int, error) {
+func importWithFailingDatabase(t *testing.T, store *Store, filePath string, unassigned *Asset, succeeding int) (int, error) {
 	t.Helper()
 
 	tx, beginErr := store.Begin(t.Context())
@@ -112,7 +115,7 @@ func importWithFailingDatabase(t *testing.T, store *Store, filePath string, succ
 	queryer := &failingQueryer{q: tx.tx, succeeding: succeeding}
 	tx.repo = newRepository(queryer, store.now)
 
-	beleg, err := tx.CreateOrUpdateBeleg(t.Context(), filePath, testBelegData())
+	beleg, err := tx.CreateBeleg(t.Context(), filePath, testBelegData(), unassigned)
 	if err == nil {
 		err = tx.LinkCategory(t.Context(), testVendorContoso, beleg)
 	} else {
@@ -126,7 +129,7 @@ func importWithFailingDatabase(t *testing.T, store *Store, filePath string, succ
 	return queryer.calls, err
 }
 
-func TestStore_FindImportedBeleg_databaseFailure(t *testing.T) {
+func TestStore_FindImported_databaseFailure(t *testing.T) {
 	dataDir := t.TempDir()
 	copyDatabaseFixture(t, dataDir)
 	store := openStore(t, dataDir)
@@ -136,10 +139,11 @@ func TestStore_FindImportedBeleg_databaseFailure(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	beleg, err := store.FindImportedBeleg(ctx, filePath)
+	beleg, unassigned, err := store.FindImported(ctx, filePath)
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Nil(t, beleg)
+	assert.Nil(t, unassigned)
 }
 
 // dumpBmDocTables returns all rows of the BmDoc_* tables written by imports.
@@ -258,7 +262,7 @@ func TestTx_Rollback_reportsCopiesItCannotRemove(t *testing.T) {
 	store := openStore(t, dataDir)
 	tx, beginErr := store.Begin(t.Context())
 	require.NoError(t, beginErr)
-	_, createErr := tx.CreateOrUpdateBeleg(t.Context(), writeFileToImport(t, "invoice content"), testBelegData())
+	_, createErr := tx.CreateBeleg(t.Context(), writeFileToImport(t, "invoice content"), testBelegData(), nil)
 	require.NoError(t, createErr)
 	require.NoError(t, os.Remove(filepath.Join(dataDir, testFileName)))
 
@@ -269,29 +273,13 @@ func TestTx_Rollback_reportsCopiesItCannotRemove(t *testing.T) {
 	assert.Empty(t, dumpBmDocTables(t, store)["BmDoc_Beleg"], "the database is rolled back nevertheless")
 }
 
-func Test_fileFingerprint_matches_failures(t *testing.T) {
+func Test_sameContent_existingFileNotAccessible(t *testing.T) {
 	dataDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dataDir, "file.pdf"), []byte("content"), 0o600))
-	root := openRoot(t, dataDir)
 
-	t.Run("existing file not accessible", func(t *testing.T) {
-		fingerprint := &fileFingerprint{path: writeFileToImport(t, "content"), size: int64(len("content"))}
+	// os.Root refuses a name that escapes the data directory on every OS ("file.pdf/x" is ErrNotExist on Windows).
+	same, err := sameContent(openRoot(t, dataDir), "../file.pdf", nil, int64(len("content")))
 
-		// os.Root refuses a name that escapes the data directory on every OS ("file.pdf/x" is
-		// ErrNotExist on Windows).
-		sameContent, err := fingerprint.matches(root, "../file.pdf")
-
-		require.ErrorContains(t, err, "failed to check for file ../file.pdf in the data directory")
-		assert.False(t, sameContent)
-	})
-
-	t.Run("file to import vanished", func(t *testing.T) {
-		fingerprint := &fileFingerprint{path: filepath.Join(t.TempDir(), "missing.pdf"), size: int64(len("content"))}
-
-		sameContent, err := fingerprint.matches(root, "file.pdf")
-
-		require.ErrorIs(t, err, os.ErrNotExist)
-		require.ErrorContains(t, err, "failed to hash file to import")
-		assert.False(t, sameContent)
-	})
+	require.ErrorContains(t, err, "failed to check for file ../file.pdf in the data directory")
+	assert.False(t, same)
 }

@@ -47,10 +47,10 @@ sequenceDiagram
     CLI ->> BM: Backup (VACUUM INTO), PruneBackups
     CLI ->> IM: Run(files)
     par up to --concurrency files
-        IM ->> BM: FindImportedBeleg (skip the file if found)
+        IM ->> BM: FindImported (skip the file if it has a Beleg)
         IM ->> DI: Analyze(file)
         DI -->> IM: AnalyzeResult
-        IM ->> BM: Begin / CreateOrUpdateBeleg / LinkCategory / Commit
+        IM ->> BM: Begin / CreateBeleg / LinkCategory / Commit
     end
     IM -->> CLI: results
     CLI ->> CLI: write _import-log-<timestamp>.csv
@@ -67,17 +67,18 @@ sequenceDiagram
 - **Single writer.** Up to `--concurrency` files are analyzed at a time (`errgroup.SetLimit`), but a
   one-slot channel semaphore lets only one re-import lookup or import transaction touch the database;
   waiting for it ends when the context is canceled. The connection uses `busy_timeout` 5000 ms.
-- **One transaction per document.** `Begin` → `CreateOrUpdateBeleg` → `LinkCategory` (customer,
+- **One transaction per document.** `Begin` → `CreateBeleg` → `LinkCategory` (customer,
   vendor) → `Commit`, with a deferred `Rollback` that is a no-op after `Commit`. `Tx` records the
   files it copied into the data directory and removes them on `Rollback`; all file writes go through
   an `os.Root` confined to the data directory ([ADR 0004](adr/0004-single-writer-and-per-document-transactions.md)).
 - **Re-import detection** ([ADR 0005](adr/0005-content-hash-reimport-detection.md)).
-  `findImportedAssets` returns the non-deleted assets, oldest first, whose `name` or `internalPath`
-  equals the file's base name and whose stored file has the same size and SHA-256. Before the
-  analysis, `FindImportedBeleg` returns the Beleg linked to the first of them that has one (even if
-  that Beleg is deleted) and the file is skipped. Otherwise `CreateOrUpdateBeleg` creates a Beleg for
-  the oldest matching asset, or copies the file and creates asset, Beleg and link; updating a linked
-  Beleg remains as a fallback (e.g. a file listed twice in one run).
+  Before the analysis, `FindImported` hashes the file once and compares it with the non-deleted
+  assets, oldest first, whose `name` or `internalPath` equals the file's base name and whose stored
+  file has the same size and SHA-256. If one of them is linked to a Beleg (even a deleted one), the
+  file is skipped. Otherwise `CreateBeleg` links a new Beleg to the oldest matching (unassigned)
+  asset, or copies the file and creates asset, Beleg and link. The lookup is not repeated inside the
+  transaction, so two identical files in one run (same name, e.g. in different folders) each get a
+  Beleg.
 - **One invoice per file.** A file is one asset with one Beleg (`ErrMultipleInvoices` for the rest).
 
 ## BelegManager Data Model (as Used)

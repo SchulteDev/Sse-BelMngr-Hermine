@@ -16,9 +16,7 @@ const (
 	selectBmDocAssetByFileNameQuery = "SELECT * FROM BmDoc_Asset WHERE name = ? OR internalPath = ? ORDER BY id"
 
 	insertBmDocBelegQuery       = "INSERT OR IGNORE INTO BmDoc_Beleg (uuid, name, docType, deleteState, docDate, timestampCreated, sync, needUpSync, needDownSync, number, amount, netto, vat, comment, belegDate) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-	updateBmDocBelegQuery       = "UPDATE BmDoc_Beleg SET name = ?, docDate = ?, number = ?, amount = ?, netto = ?, vat = ?, comment = ?, belegDate = ? WHERE id = ?"
 	selectBmDocBelegByUUIDQuery = "SELECT * FROM BmDoc_Beleg WHERE uuid = ?"
-	selectBmDocBelegByIDQuery   = "SELECT * FROM BmDoc_Beleg WHERE id = ?"
 
 	insertBmDocCategoryQuery       = "INSERT OR IGNORE INTO BmDoc_Kategorie (uuid, name, docType, deleteState, docDate, timestampCreated, sync, needUpSync, needDownSync) VALUES (?,?,?,?,?,?,?,?,?)"
 	selectBmDocCategoryByNameQuery = "SELECT * FROM BmDoc_Kategorie WHERE name = ?"
@@ -108,35 +106,6 @@ func (r *repository) createBeleg(ctx context.Context, data BelegData) (*Beleg, e
 	}
 
 	return r.findBelegByUUID(ctx, bmDocUUID)
-}
-
-func (r *repository) updateBeleg(ctx context.Context, data BelegData, existingAsset *Asset) (*Beleg, error) {
-	beleg, findBelegErr := r.findBelegByAsset(ctx, existingAsset)
-	if findBelegErr != nil {
-		return nil, findBelegErr
-	}
-
-	if _, err := r.q.ExecContext(ctx, updateBmDocBelegQuery, data.Name, r.timestamp(), data.Number, data.Amount, 0, data.VAT, data.Comment, data.Date, beleg.ID); err != nil {
-		return nil, fmt.Errorf("failed to update BmDoc_Beleg %d: %w", beleg.ID, err)
-	}
-
-	updatedBeleg, findErr := r.findBelegByID(ctx, beleg.ID)
-	if findErr != nil {
-		return nil, findErr
-	}
-
-	logctx.From(ctx).InfoContext(ctx, "Beleg updated",
-		slog.Any(logFieldBelegID, updatedBeleg.ID), slog.String(logFieldBelegName, updatedBeleg.Name))
-	return updatedBeleg, nil
-}
-
-func (r *repository) findBelegByID(ctx context.Context, id uint32) (*Beleg, error) {
-	doc := Beleg{}
-	if err := r.q.GetContext(ctx, &doc, selectBmDocBelegByIDQuery, id); err != nil {
-		return nil, fmt.Errorf("failed to find BmDoc_Beleg with id %d: %w", id, err)
-	}
-
-	return &doc, nil
 }
 
 func (r *repository) findBelegByUUID(ctx context.Context, uuid string) (*Beleg, error) {
