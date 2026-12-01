@@ -6,8 +6,7 @@ Issues and pull requests are welcome; for larger changes, open an issue first. H
 ## Setup
 
 - **Go** in the version from [`go.mod`](go.mod) (`GOTOOLCHAIN=auto`, the default, downloads it).
-- **GNU make** and **bash** (on Windows: Git Bash); **python3** for `make sonar` and the Claude
-  Code hooks; **shellcheck** for `make shellcheck` (skipped with a hint if missing,
+- **GNU make** and **bash** (on Windows: Git Bash); **python3** for the Claude Code hooks; **shellcheck** for `make shellcheck` (skipped with a hint if missing,
   always run in CI).
 - `make tools` installs the linters and tools in the versions pinned in the [`Makefile`](Makefile),
   built with the module's Go (a golangci-lint built with an older Go refuses this module).
@@ -50,8 +49,21 @@ test database in a temporary directory, never to real BelegManager data.
   lint rules in [`.golangci.yml`](.golangci.yml) (a `Sonar go:S…` comment names the SonarQube rule a
   setting mirrors). Thresholds only go up; to experiment, pass flags, e.g.
   `make cover COVERFLAGS=--threshold-total=80`.
-- `make sonar` shows SonarQube Cloud's quality gate, issues and hotspots once CI has analysed `main`
-  (`make sonar PR=<number>` for a pull request; other branches are not analysed).
+- SonarQube Cloud analyses `main` and pull requests in CI. Agents read the result through the
+  read-only [SonarQube MCP server](https://github.com/SonarSource/sonarqube-mcp-server); set it up
+  once per user with a personal [token](https://sonarcloud.io/account/security) (`docker` works in
+  place of `podman`). The token lands in your user config (`~/.claude.json`), never in this
+  repository:
+
+  ```shell
+  read -rsp 'SonarQube Cloud token: ' SONARQUBE_TOKEN; echo
+  claude mcp add --scope user sonarqube \
+    --env SONARQUBE_TOKEN="$SONARQUBE_TOKEN" --env SONARQUBE_ORG=schultedev \
+    --env SONARQUBE_TOOLSETS=issues,quality-gates,measures,security-hotspots \
+    --env SONARQUBE_READ_ONLY=true \
+    -- podman run --init --pull=always -i --rm -e SONARQUBE_TOKEN -e SONARQUBE_ORG \
+    -e SONARQUBE_TOOLSETS -e SONARQUBE_READ_ONLY docker.io/sonarsource/sonarqube-mcp
+  ```
 - Branch protection requires the CI jobs `test`, `lint`, `build` and `SonarCloud Code Analysis`;
   keep these job names (`make policy-check` guards the first three).
 
@@ -63,7 +75,7 @@ test database in a temporary directory, never to real BelegManager data.
   directory and import glob to a non-existent path, so a run without explicit flags fails.
 - After a Go edit: format the file and lint its package. Before Claude stops with changed Go files:
   `make quick` must pass.
-- Reminders to navigate with gopls (LSP) and to run `make sonar` after a push.
+- Reminders to navigate with gopls (LSP) and to check SonarQube Cloud after a push.
 
 ## Engineering Philosophy
 

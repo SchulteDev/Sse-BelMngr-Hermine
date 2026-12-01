@@ -23,7 +23,6 @@ The `Makefile` is the single entry point (`make help` lists targets); CI runs th
 make check     # definition of done (everything except mutation)
 make quick     # lint, tests – what the Stop hook runs
 make mutation  # gremlins, slow (~1 min)
-make sonar     # SonarQube Cloud result for the branch (PR=<n>: pull request), after CI ran
 go test -race -run 'TestImporter_Run_belegManager' ./internal/importer   # single test
 ```
 
@@ -39,7 +38,9 @@ installs them in the pinned versions with the go.mod Go.
   lower one or add an exclusion to get green; write tests.
 - Hooks (`.claude/hooks/`) report lint findings after each Go
   edit, block Bash commands that could touch real data, and run `make quick` before you stop:
-  fix what they report. After a push, run `make sonar` once CI has finished.
+  fix what they report. After a push, once CI has finished, check SonarQube Cloud via the
+  sonarqube MCP tools (project key in `sonar-project.properties`), or sonarcloud.io if not
+  configured.
 - Engineering philosophy (guard what you fix, YAGNI, comments, docs): `CONTRIBUTING.md`,
   section "Engineering Philosophy".
 

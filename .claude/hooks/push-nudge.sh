@@ -19,5 +19,5 @@ output="$(json_get .tool_response.stdout)
 $(json_get .tool_response.stderr)"
 grep -qE '^[[:space:]]*[*+]?[[:space:]]*(\[new [a-z]+\]|[0-9a-f]+\.\.\.?[0-9a-f]+)[[:space:]]+[^[:space:]]+[[:space:]]+->[[:space:]]+[^[:space:]]+' <<<"$output" || exit 0
 
-emit_context PostToolUse "CI and SonarQube Cloud now run. When CI has finished, run \`make sonar\` (\`make sonar PR=<number>\` for a pull request) and fix new issues; a fixed finding that can recur gets a guard (lint rule, test) in the same change."
+emit_context PostToolUse "CI and SonarQube Cloud now run. When CI has finished, check the SonarQube Cloud quality gate and issues of this branch or pull request with the sonarqube MCP tools (project key in sonar-project.properties; not configured: sonarcloud.io) and fix new issues; a fixed finding that can recur gets a guard (lint rule, test) in the same change."
 exit 0

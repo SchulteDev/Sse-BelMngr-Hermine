@@ -170,8 +170,8 @@ formatters:
       local-prefixes:
         - github.com/SchulteDev/Sse-BelMngr-Hermine
 
-# Sonar rules in "Sonar way comprehensive" without a local linter (reported only by SonarQube Cloud, see
-# `make sonar`): go:S1110 redundant parentheses, go:S1186 empty functions, go:S1313 hard-coded IP addresses,
+# Sonar rules in "Sonar way comprehensive" without a local linter (reported only by SonarQube Cloud):
+# go:S1110 redundant parentheses, go:S1186 empty functions, go:S1313 hard-coded IP addresses,
 # go:S1479 switch with more than 30 cases, go:S2053 password hashing salt, go:S2092/go:S3330 cookie flags,
 # go:S2757 "=+" operators, go:S4036 PATH resolution of commands, go:S4663 empty multi-line comments, go:S5659 JWT
 # algorithms, go:S8168 transaction rollback, go:S8193 if short-statement variables, go:S8259 busy waiting,

@@ -39,7 +39,7 @@ COVERPROFILE ?= coverage.out
 FUZZTIME ?= 10s
 
 .PHONY: help check quick fmt lint test cover mutation vuln tidy-check fix-check deadcode cross fuzz \
-	policy-check shellcheck sonar hooks tools tool-golangci-lint tool-govulncheck tool-gremlins tool-gopls clean
+	policy-check shellcheck hooks tools tool-golangci-lint tool-govulncheck tool-gremlins tool-gopls clean
 
 help: ## List the targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
@@ -103,9 +103,6 @@ policy-check: ## Repository rules: no personal paths, the CI jobs branch protect
 shellcheck: ## shellcheck the bash scripts and hooks (.shellcheckrc); skipped with a hint if not installed
 	@command -v shellcheck >/dev/null 2>&1 || { echo "shellcheck not installed (e.g. apt install shellcheck): skipped" >&2; exit 0; }; \
 		shellcheck -x .claude/hooks/*.sh .githooks/* scripts/*.sh
-
-sonar: ## SonarQube Cloud findings for the current branch (BRANCH=main, PR=<number>); needs CI to have run
-	scripts/sonar-status.sh
 
 hooks: ## Use the repository's git hooks (.githooks)
 	git config core.hooksPath .githooks
