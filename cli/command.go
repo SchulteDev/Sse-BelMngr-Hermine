@@ -24,7 +24,7 @@ const defaultBelegManagerImportPath = "BelegManager-Import"
 const (
 	defaultConcurrency = 2
 	defaultDITimeout   = 5 * time.Minute
-	defaultKeepBackups = 10
+	defaultKeepBackups = 0
 )
 
 var cmdConfigFile string
@@ -136,7 +136,7 @@ func createBelegManagerFlags() {
 			&keepBackupsCliArgument,
 			"keep-backups",
 			defaultKeepBackups,
-			"Number of BelegManager database backups to keep, older ones are deleted (0 keeps all)",
+			"Number of BelegManager database backups to keep, older ones are deleted (0 keeps all backups)",
 		)
 }
 
