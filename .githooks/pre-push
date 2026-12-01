@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs `go tool mage` (check) before every push. Skip once with `git push --no-verify`. Enable with
+# Runs `go tool mage` (check) before every push, and `go tool mage mutation` too after
+# `git config hooks.mutation true`. Skip once with `git push --no-verify`. Enable with
 # `go tool mage hooks`.
 set -euo pipefail
 
@@ -8,4 +9,10 @@ cd "$(git rev-parse --show-toplevel)"
 if ! go tool mage check; then
 	echo "pre-push: 'go tool mage check' failed; fix the first failing target above (re-run it alone, e.g. 'go tool mage lint')." >&2
 	exit 1
+fi
+if [[ $(git config --bool hooks.mutation || true) == true ]]; then
+	if ! go tool mage mutation; then
+		echo "pre-push: 'go tool mage mutation' failed: add tests that kill the surviving mutants listed above." >&2
+		exit 1
+	fi
 fi
