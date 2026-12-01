@@ -105,10 +105,13 @@ func (s *Store) FindImported(ctx context.Context, filePath string) (*Beleg, *Ass
 }
 
 // CreateBeleg creates a Beleg for the file at filePath and links it to existing, an asset holding the same content
-// (see FindImported). Without existing, the file is copied into the data directory and a BmDoc_Asset is created
-// for it.
+// (see FindImported). Without existing, or if existing got a Beleg since it was looked up (e.g. by an identical
+// file earlier in the same run), the file is copied into the data directory and a BmDoc_Asset is created for it.
 func (t *Tx) CreateBeleg(ctx context.Context, filePath string, data BelegData, existing *Asset) (*Beleg, error) {
-	asset := existing
+	asset, assetErr := t.unlinked(ctx, existing)
+	if assetErr != nil {
+		return nil, assetErr
+	}
 	if asset == nil {
 		internalPath, copyErr := copyFileIntoRoot(ctx, filePath, t.root, t.now())
 		if copyErr != nil {
@@ -139,6 +142,19 @@ func (t *Tx) CreateBeleg(ctx context.Context, filePath string, data BelegData, e
 // LinkCategory links the category categoryName to beleg, creating the category if it does not exist yet.
 func (t *Tx) LinkCategory(ctx context.Context, categoryName string, beleg *Beleg) error {
 	return t.repo.linkCategoryToBeleg(ctx, categoryName, beleg)
+}
+
+// unlinked returns asset if it is not linked to a Beleg (yet), else nil.
+func (t *Tx) unlinked(ctx context.Context, asset *Asset) (*Asset, error) {
+	if asset == nil {
+		return nil, nil
+	}
+	link, err := t.repo.findLinkByAssetAsSource(ctx, asset)
+	if err != nil || link != nil {
+		return nil, err
+	}
+
+	return asset, nil
 }
 
 // findImportedAssets returns the non-deleted assets, oldest first, that are named like the file at filePath (by

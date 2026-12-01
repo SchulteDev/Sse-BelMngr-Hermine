@@ -397,3 +397,32 @@ func linksToBeleg(t *testing.T, store *Store, beleg *Beleg) []Link {
 
 	return links
 }
+
+// TestTx_CreateBeleg_assetLinkedSinceLookup covers two identical files in one run: both look up the same
+// unassigned asset before either is imported, so the second one must not link a second Beleg to it.
+func TestTx_CreateBeleg_assetLinkedSinceLookup(t *testing.T) {
+	dataDir := t.TempDir()
+	bmtest.CopyEmptyDatabase(t, dataDir)
+	store := openStore(t, dataDir)
+	unassignedUUID := insertUnassignedAsset(t, store, testFileName)
+	firstFile := writeFileToImport(t, "invoice content")
+	_, unassigned, findErr := store.FindImported(t.Context(), firstFile)
+	require.NoError(t, findErr)
+	require.NotNil(t, unassigned)
+
+	files := []string{firstFile, writeFileToImport(t, "invoice content")}
+	sources := make([]string, 0, len(files))
+	for _, filePath := range files {
+		tx, beginErr := store.Begin(t.Context())
+		require.NoError(t, beginErr)
+		beleg, createErr := tx.CreateBeleg(t.Context(), filePath, testBelegData(), unassigned)
+		require.NoError(t, createErr)
+		require.NoError(t, tx.Commit())
+		links := linksToBeleg(t, store, beleg)
+		require.Len(t, links, 1)
+		sources = append(sources, links[0].SourceUUID)
+	}
+
+	assert.Equal(t, unassignedUUID, sources[0])
+	assert.NotEqual(t, unassignedUUID, sources[1], "the second file gets its own asset")
+}
