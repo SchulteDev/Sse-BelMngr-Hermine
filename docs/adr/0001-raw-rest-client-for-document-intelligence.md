@@ -8,8 +8,8 @@
 Hermine calls exactly one Azure AI Document Intelligence operation: analyze a file with the
 `prebuilt-invoice` model and poll the result (REST API `2024-11-30`, the v4.0 GA version). It
 authenticates with a resource key. The Azure SDK for Go would bring `azcore`, its pipeline and
-several transitive dependencies, and Entra ID authentication would add `azidentity`. The
-modernization audit (B14) rated the switch as low value.
+several transitive dependencies, and Entra ID authentication would add `azidentity`. A
+modernization review in December 2026 rated the switch as low value.
 
 ## Decision
 

@@ -7,8 +7,8 @@
 
 Hermine writes into a database it does not own and that holds the user's tax receipts. Before each
 run it copied `BelegManager.db4` byte by byte, which is not a consistent snapshot if another process
-has the database open or a journal is pending. Backups also piled up (one per run); the audit
-proposed a retention limit with a default of 10.
+has the database open or a journal is pending. Backups also piled up (one per run); a retention
+limit with a default of 10 was proposed.
 
 ## Decision
 

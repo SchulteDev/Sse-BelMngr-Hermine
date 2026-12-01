@@ -54,8 +54,6 @@ When you run the binary yourself, always pass `--beleg-manager-data-directory` p
   (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:`, `build:`, `chore:`, `!` for breaking
   changes). They drive [release-please](https://github.com/googleapis/release-please): it derives
   the next version and `CHANGELOG.md` from them. Do not edit `CHANGELOG.md` by hand.
-- Merging the release PR that release-please opens creates the tag and GitHub release; GoReleaser
-  then attaches the binaries, checksums, SBOMs and the build provenance attestation.
 - Keep the code formatted and lint-free (`golangci-lint fmt`, `golangci-lint run`) and add tests for
   behavior changes.
 
@@ -67,13 +65,16 @@ weekly (Monday 10:00 UTC):
 | Job     | What it does                                                                                     |
 |---------|--------------------------------------------------------------------------------------------------|
 | `lint`  | golangci-lint (pinned version, built with the Go from `go.mod`)                                   |
-| `test`  | `go test` with coverage on Ubuntu (with `-race`) and Windows; JUnit summary via `go tool go-junit-report` |
+| `unit-tests` | `go test` with coverage on Ubuntu (with `-race`) and Windows; JUnit summary via `go tool go-junit-report` |
+| `test`  | gate job over the `unit-tests` matrix (the required status check)                                |
 | `sonar` | SonarQube Cloud analysis with the Ubuntu coverage; needs the `SONAR_TOKEN` secret, skipped for forks |
 | `vuln`  | govulncheck                                                                                      |
 | `build` | cross-compiles windows/amd64, windows/arm64, linux/amd64, darwin/arm64 and runs `goreleaser check` |
 
 [`release-please.yml`](.github/workflows/release-please.yml) runs on pushes to `main`: release-please
-maintains the release PR, and when a release is created the GoReleaser job publishes the artifacts.
+maintains the release PR; merging it creates the tag and GitHub release, and the GoReleaser job then
+attaches binaries, checksums, SBOMs and the build provenance attestation
+([ADR 0006](docs/adr/0006-goreleaser-release-please-build-provenance.md)).
 A release PR opened with the default `GITHUB_TOKEN` triggers no workflows and so gets no status
 checks. To get them, create a GitHub App with *Contents* and *Pull requests* read/write
 permission, install it on this repository, and set the repository variable

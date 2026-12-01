@@ -25,126 +25,63 @@ sequenceDiagram
     Hermine ->> BelegManager: Import documents
 ```
 
----
-
 # Table Of Contents
 
 * [🚀 Key Features](#-key-features)
 * [🛠️ Installation](#%EF%B8%8F-installation)
-    * [Prerequisites](#prerequisites)
-    * [Windows](#windows)
-    * [Linux and macOS](#linux-and-macos)
-    * [Verifying a Download](#verifying-a-download)
-    * [With Go](#with-go)
 * [🌟 Usage](#-usage)
     * [Quickstart on Windows](#quickstart-on-windows)
     * [Quickstart on Linux](#quickstart-on-linux)
-    * [Command-Line Flags](#command-line-flags)
 * [⚙️ Configuration](#%EF%B8%8F-configuration)
-    * [Environment Variables](#environment-variables)
-    * [.env File](#env-file)
-    * [Precedence](#precedence)
-* [🎯 Workflow](#-workflow)
+* [🎯 What a Run Does](#-what-a-run-does)
     * [What Gets Imported](#what-gets-imported)
     * [Re-Imports](#re-imports)
     * [CSV Import Log](#csv-import-log)
-* [🛡️ Error Handling](#%EF%B8%8F-error-handling)
+* [🛡️ Exit Codes and Troubleshooting](#%EF%B8%8F-exit-codes-and-troubleshooting)
 * [🔒 Security](#-security)
-* [🖥️ Project Structure](#%EF%B8%8F-project-structure)
-* [🔧 Development](#-development)
-* [📚 Dependencies](#-dependencies)
 * [📜 Disclaimer](#-disclaimer)
 * [💬 Feedback](#-feedback)
 * [🎨 Project Name Inspiration](#-project-name-inspiration)
 
----
-
 ## 🚀 Key Features
 
-- **Invoice analysis** with the Azure AI Document Intelligence `prebuilt-invoice` model: vendor,
-  customer, invoice number and date, total, VAT rate and line items from `jpg`, `pdf`, `png`, `tif`
-  and `tiff` files.
-- **Import into BelegManager**: each invoice becomes a Beleg with the original file attached, vendor
-  and customer are linked as categories.
-- **Safe by default**: the database schema is checked before anything is written, a consistent
-  backup is taken before every run, and every document is imported in its own transaction that is
-  rolled back completely on failure (including the copied file).
-- **Re-import aware**: a file that was already imported unchanged (same name and content) is
-  skipped without calling Azure, so it costs nothing and manual edits in BelegManager are kept.
-- **Robust Azure access**: bounded concurrency, retries with backoff honoring `Retry-After`, and a
-  per-document timeout.
-- **Flexible configuration** via flags, environment variables or a `.env` file.
-- **CSV import log** with one row per document in the BelegManager data directory.
-
----
+- **Invoices to Belege**: `jpg`, `pdf`, `png`, `tif` and `tiff` files are analyzed with the
+  `prebuilt-invoice` model; each invoice becomes a Beleg with the file attached and vendor and
+  customer as categories.
+- **Safe by default**: schema check, a backup before every run, one transaction per document.
+- **Re-import aware**: files already imported unchanged are skipped without calling Azure.
+- **CSV import log** with one row per document.
 
 ## 🛠️ Installation
 
-### Prerequisites
+You need **SteuerSparErklärung BelegManager** (database schema version 22003; Hermine refuses any
+other version) and an **Azure AI Document Intelligence resource** with its endpoint and key, see
+[Use Document Intelligence models](https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/how-to-guides/use-sdk-rest-api?view=doc-intel-4.0.0&tabs=windows&pivots=programming-language-rest-api#set-your-environment-variables).
+The free tier (F0) works; keep `--concurrency` low because it allows only few requests per second.
 
-- **SteuerSparErklärung BelegManager** with its data directory (containing `BelegManager.db4`).
-  Hermine supports database schema version 22003 only and refuses to touch any other version.
-- **An Azure AI Document Intelligence resource** and its key and endpoint, see
-  [Azure documentation 'Use Document Intelligence models'](https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/how-to-guides/use-sdk-rest-api?view=doc-intel-4.0.0&tabs=windows&pivots=programming-language-rest-api#set-your-environment-variables).
-  The free tier (F0) works; keep `--concurrency` low because it allows only few requests per second.
+**Release binaries** for Windows, Linux and macOS (`amd64`, `arm64`) are attached to the
+[GitHub releases](https://github.com/SchulteDev/Sse-BelMngr-Hermine/releases); releases up to v0.1.3
+ship source code only.
 
-Prebuilt binaries are attached to the
-[GitHub releases](https://github.com/SchulteDev/Sse-BelMngr-Hermine/releases) for Windows, Linux and
-macOS on `amd64` and `arm64`. Releases up to v0.1.3 ship source code only; for those use
-[`go install`](#with-go).
-
-### Windows
-
-1. Download `Sse-BelMngr-Hermine_<version>_windows_amd64.zip` (or `_windows_arm64.zip` on ARM
-   devices) from the [latest release](https://github.com/SchulteDev/Sse-BelMngr-Hermine/releases/latest).
-2. Extract it to a folder of your choice, e.g. `%LOCALAPPDATA%\Programs\Sse-BelMngr-Hermine`, and
-   optionally add that folder to your `PATH`.
-3. The binaries are not code-signed. If Windows blocks the downloaded file, unblock it with
-   `Unblock-File .\Sse-BelMngr-Hermine.exe` (or *Properties → Unblock*).
-
-### Linux and macOS
-
-```shell
-tar -xzf Sse-BelMngr-Hermine_<version>_linux_amd64.tar.gz Sse-BelMngr-Hermine
-install -m 0755 Sse-BelMngr-Hermine ~/.local/bin/
-```
-
-Use the `darwin_arm64` / `darwin_amd64` archive on macOS. The macOS binaries are not notarized; if
-Gatekeeper refuses to run a binary downloaded with a browser, remove the quarantine flag with
-`xattr -d com.apple.quarantine Sse-BelMngr-Hermine`.
-
-### Verifying a Download
-
-Every release contains a SHA-256 checksum file, an SPDX SBOM (`*.sbom.json`) per archive and a
-signed GitHub build provenance attestation for the archives and the checksum file:
-
-```shell
-sha256sum --ignore-missing -c Sse-BelMngr-Hermine_<version>_checksums.txt
-gh attestation verify Sse-BelMngr-Hermine_<version>_linux_amd64.tar.gz --repo SchulteDev/Sse-BelMngr-Hermine
-```
-
-On Windows, compare `Get-FileHash .\Sse-BelMngr-Hermine_<version>_windows_amd64.zip` with the
-checksum file; `gh attestation verify` works the same way.
-
-### With Go
-
-```shell
-go install github.com/SchulteDev/Sse-BelMngr-Hermine@latest
-```
-
-This needs the Go version from [`go.mod`](go.mod) (1.27); with `GOTOOLCHAIN=auto` (the default) an
-older Go downloads it automatically. `Sse-BelMngr-Hermine --version` shows the installed version.
-
----
+- **Windows**: extract `Sse-BelMngr-Hermine_<version>_windows_amd64.zip` (or `_arm64`), e.g. to
+  `%LOCALAPPDATA%\Programs\Sse-BelMngr-Hermine`. The binaries are not code-signed; if Windows blocks
+  the file, run `Unblock-File .\Sse-BelMngr-Hermine.exe`.
+- **Linux/macOS**: `tar -xzf Sse-BelMngr-Hermine_<version>_linux_amd64.tar.gz` (or `darwin_arm64`
+  etc.) and copy `Sse-BelMngr-Hermine` into your `PATH`. The macOS binaries are not notarized; if
+  Gatekeeper refuses them, run `xattr -d com.apple.quarantine Sse-BelMngr-Hermine`.
+- **Verify a download** with the checksum file and the build provenance (SBOMs are attached, too):
+  ```shell
+  sha256sum --ignore-missing -c Sse-BelMngr-Hermine_<version>_checksums.txt
+  gh attestation verify Sse-BelMngr-Hermine_<version>_linux_amd64.tar.gz --repo SchulteDev/Sse-BelMngr-Hermine
+  ```
+- **With Go** (the version from [`go.mod`](go.mod); `GOTOOLCHAIN=auto` downloads it):
+  `go install github.com/SchulteDev/Sse-BelMngr-Hermine@latest`
 
 ## 🌟 Usage
 
 > [!IMPORTANT]
-> Close BelegManager before running Hermine. Hermine does not detect a running BelegManager, and both
+> Close BelegManager before running Hermine. A running BelegManager is not detected, and both
 > writing to the database at the same time is not supported.
-
-Hermine has no subcommands: one run imports all files matching `--files-to-import-glob` into the
-BelegManager data directory and exits.
 
 ### Quickstart on Windows
 
@@ -159,13 +96,7 @@ BelegManager data directory and exits.
 
    Save it as UTF-8 **without** BOM (Notepad's default) or ANSI. Files written with `>` or
    `Out-File` in Windows PowerShell 5.1 are UTF-16 and cannot be read.
-3. Close BelegManager and run in PowerShell:
-
-   ```powershell
-   cd $env:LOCALAPPDATA\Programs\Sse-BelMngr-Hermine   # the folder with Hermine and .env
-   .\Sse-BelMngr-Hermine.exe
-   ```
-
+3. Close BelegManager and run `.\Sse-BelMngr-Hermine.exe` in PowerShell from that folder.
 4. Open BelegManager and check the new Belege. The import log `_import-log-<timestamp>.csv` is in
    `Documents\BelegManager-Daten`.
 
@@ -175,162 +106,96 @@ To import from somewhere else, pass a glob pattern, e.g.
 ### Quickstart on Linux
 
 The default directories are below your XDG documents directory (e.g. `~/Dokumente` on a German
-desktop, otherwise usually `~/Documents`).
+desktop, otherwise usually `~/Documents`). With a `.env` file as above (`chmod 600 .env`):
 
-```shell
-cat > .env <<'EOF'
-DI_ENDPOINT=https://<your-resource>.cognitiveservices.azure.com/
-DI_KEY=<your-azure-ai-key>
-EOF
-chmod 600 .env
-
-Sse-BelMngr-Hermine \
-  --files-to-import-glob "$HOME/Dokumente/Rechnungen/**/*.{pdf,PDF}" \
-  --beleg-manager-data-directory "$HOME/Dokumente/BelegManager-Daten"
-```
-
-Example output:
-
-```text
+```console
+$ Sse-BelMngr-Hermine --files-to-import-glob "$HOME/Dokumente/Rechnungen/**/*.{pdf,PDF}"
 time=09:55:20 level=INFO msg="Backed up BelegManager database" backup_file=/home/max/Dokumente/BelegManager-Daten/BelegManager-schultedevbackup-20261201095520.db4
 time=09:55:23 level=INFO msg="New Beleg created" file=/home/max/Dokumente/Rechnungen/cafe1.pdf document=1 beleg_id=123 beleg_name="Caffè from Bar Centrale to Max Mustermann"
-time=09:55:24 level=INFO msg="File already imported, skipped" file=/home/max/Dokumente/Rechnungen/cafe2.pdf beleg_id=77 beleg_name="Caffè from Bar Centrale to Max Mustermann"
-time=09:55:24 level=INFO msg="Wrote CSV import log" csv_log_file=/home/max/Dokumente/BelegManager-Daten/_import-log-20261201095524.csv
 ```
-
-### Command-Line Flags
-
-`<Documents>` is your documents folder: the Documents known folder on Windows (honors OneDrive
-redirection), the XDG documents directory on Linux, `~/Documents` on macOS.
-
-| Flag                             | Short | Default                                                                       | Description                                                                                       |
-|----------------------------------|-------|-------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
-| `--di-endpoint`                  |       | *required*                                                                    | Azure AI Document Intelligence endpoint                                                           |
-| `--di-key`                       |       | *required*                                                                    | Azure AI Document Intelligence key (prefer `DI_KEY`, see [Security](#-security))                  |
-| `--files-to-import-glob`         | `-f`  | `<Documents>/BelegManager-Import/**/*.{jpg,JPG,pdf,PDF,png,PNG,tif,TIF,tiff,TIFF}` | Glob pattern identifying the documents to import (`**` matches subdirectories)                    |
-| `--beleg-manager-data-directory` |       | `<Documents>/BelegManager-Daten`                                              | Path to the BelegManager data (the directory containing `BelegManager.db4`)                       |
-| `--concurrency`                  |       | `2`                                                                           | Maximum number of documents analyzed concurrently                                                 |
-| `--di-timeout`                   |       | `5m`                                                                          | Maximum duration for analyzing one document with Azure AI Document Intelligence, e.g. `90s`, `10m` |
-| `--keep-backups`                 |       | `0`                                                                           | Number of BelegManager database backups to keep, older ones are deleted (`0` keeps all backups)  |
-| `--log-level`                    | `-l`  | `info`                                                                        | Log level: `trace`, `debug`, `info`, `warn`, `error` (`fatal` and `panic` are treated as `error`) |
-| `--version`                      | `-v`  |                                                                               | Print version, commit and build date                                                              |
-| `--help`                         | `-h`  |                                                                               | Show the help, including the resolved default paths                                               |
-
-A custom glob pattern is matched case-sensitively; list both spellings of the extension if needed,
-e.g. `*.{pdf,PDF}`.
-
----
 
 ## ⚙️ Configuration
 
-### Environment Variables
-
 Every flag can also be set with an environment variable named like the flag, upper-cased and with
-`-` replaced by `_`:
+`-` replaced by `_`. `<Documents>` is your documents folder: the Documents known folder on Windows,
+the XDG documents directory on Linux, `~/Documents` on macOS; `--help` shows the resolved paths.
 
-| Flag                             | Environment variable           |
-|----------------------------------|--------------------------------|
-| `--di-endpoint`                  | `DI_ENDPOINT`                  |
-| `--di-key`                       | `DI_KEY`                       |
-| `--files-to-import-glob`         | `FILES_TO_IMPORT_GLOB`         |
-| `--beleg-manager-data-directory` | `BELEG_MANAGER_DATA_DIRECTORY` |
-| `--concurrency`                  | `CONCURRENCY`                  |
-| `--di-timeout`                   | `DI_TIMEOUT`                   |
-| `--keep-backups`                 | `KEEP_BACKUPS`                 |
-| `--log-level`                    | `LOG_LEVEL`                    |
+| Flag (short)                     | Environment variable           | Default                                         | Description                                                            |
+|----------------------------------|--------------------------------|-------------------------------------------------|------------------------------------------------------------------------|
+| `--di-endpoint`                  | `DI_ENDPOINT`                  | *required*                                      | Azure AI Document Intelligence endpoint                                |
+| `--di-key`                       | `DI_KEY`                       | *required*                                      | Azure AI Document Intelligence key (prefer `DI_KEY`, see [Security](#-security)) |
+| `--files-to-import-glob` (`-f`)  | `FILES_TO_IMPORT_GLOB`         | `<Documents>/BelegManager-Import/**/*.{jpg,JPG,pdf,PDF,png,PNG,tif,TIF,tiff,TIFF}` | Files to import; `**` matches subdirectories, matching is case-sensitive |
+| `--beleg-manager-data-directory` | `BELEG_MANAGER_DATA_DIRECTORY` | `<Documents>/BelegManager-Daten`                | Directory containing `BelegManager.db4`                                |
+| `--concurrency`                  | `CONCURRENCY`                  | `2`                                             | Maximum number of documents analyzed concurrently                      |
+| `--di-timeout`                   | `DI_TIMEOUT`                   | `5m`                                            | Maximum duration for analyzing one document, e.g. `90s`, `10m`         |
+| `--keep-backups`                 | `KEEP_BACKUPS`                 | `0`                                             | Number of database backups to keep, older ones are deleted (`0` keeps all) |
+| `--log-level` (`-l`)             | `LOG_LEVEL`                    | `info`                                          | `trace`, `debug`, `info`, `warn`, `error` (`fatal`, `panic` act as `error`) |
+| `--version` (`-v`), `--help` (`-h`) |                             |                                                 | Print the version, or the help including the resolved default paths    |
 
-Generic names such as `LOG_LEVEL` or `CONCURRENCY` also take effect if they were set for other tools.
-An empty variable counts as not set. An invalid value (e.g. `CONCURRENCY=many`) is an error.
+**Precedence:** flag > environment variable > default. Generic names such as `LOG_LEVEL` also take
+effect if they were set for other tools. An empty variable counts as not set; an invalid number or
+duration (e.g. `CONCURRENCY=many`) is an error, an unknown log level falls back to `info`.
 
-### .env File
-
-To keep settings across runs, put them into a `.env` file in the **current working directory**; it
-is loaded at start. Variables already set in the environment are not overridden by it.
+**.env file:** to keep settings across runs, put them into a `.env` file in the **current working
+directory**; variables already set in the environment win over it. Restrict access to the file, it
+contains the key. (The former `--config` option was removed; move its settings into `.env`.)
 
 ```dotenv
-# .env
 DI_ENDPOINT=https://<your-resource>.cognitiveservices.azure.com/
 DI_KEY=<your-key>
 FILES_TO_IMPORT_GLOB=C:/Users/<you>/Documents/Rechnungen/**/*.{pdf,PDF}
-BELEG_MANAGER_DATA_DIRECTORY=C:/Users/<you>/Documents/BelegManager-Daten
-CONCURRENCY=2
-DI_TIMEOUT=5m
 KEEP_BACKUPS=20
-LOG_LEVEL=debug
 ```
 
-Restrict access to the file, it contains the key (see [Security](#-security)). The former
-`--config`/`-c` option for YAML/JSON/TOML config files was removed in favor of `.env`; using it is
-an error.
+## 🎯 What a Run Does
 
-### Precedence
+1. Finds the files matching `--files-to-import-glob`; if there are none, it stops here.
+2. Checks the database (schema version 22003 and the required tables), otherwise refuses to run.
+3. Backs up the database to `BelegManager-schultedevbackup-<yyyyMMddHHmmss>.db4` next to it; with
+   `--keep-backups N` (N > 0) only the N newest backups are kept.
+4. Skips files that were already imported unchanged (see [Re-Imports](#re-imports)).
+5. Analyzes the other files, at most `--concurrency` at a time. Network errors and HTTP 408, 429 and
+   5xx are retried with backoff (honoring `Retry-After`) until `--di-timeout` for that file is reached.
+6. Imports each invoice in its own transaction; on failure it is rolled back, including the file
+   copied into the data directory, and the other files continue.
+7. Writes the [CSV import log](#csv-import-log) into the data directory.
 
-flag > environment variable (including `.env`) > default.
-
----
-
-## 🎯 Workflow
-
-1. **Resolve the configuration** and check that `BelegManager.db4` exists in the data directory.
-2. **Find the files** matching `--files-to-import-glob`. If there are none, Hermine stops here
-   without touching the database.
-3. **Validate the database**: schema version 22003 and the tables `BmDoc_Asset`, `BmDoc_Beleg`,
-   `BmDoc_Kategorie`, `BmDoc_LinkTable`, `BmDoc_Person` and `BmDoc_Steuerfall` must be present,
-   otherwise Hermine refuses to run.
-4. **Back up the database** with `VACUUM INTO` to
-   `BelegManager-schultedevbackup-<yyyyMMddHHmmss>.db4` next to it. With `--keep-backups N` (N > 0)
-   only the N newest backups are kept afterwards.
-5. **Skip already imported files**: a file already imported unchanged (see [Re-Imports](#re-imports))
-   is neither analyzed nor written again.
-6. **Analyze** the other files with the `prebuilt-invoice` model, at most `--concurrency` at a time.
-   Retryable failures (network errors, HTTP 408, 429, 5xx) are retried with exponential backoff and
-   jitter, honoring `Retry-After`, until `--di-timeout` for that document is reached.
-7. **Import** each analyzed invoice in its own database transaction, one at a time (SQLite has a
-   single writer). If anything fails, the transaction is rolled back and a file already copied into
-   the data directory is removed again.
-8. **Write the CSV import log** `_import-log-<yyyyMMddHHmmss>.csv` into the data directory.
-
-The source files are neither moved nor deleted. You can leave them in the import folder: the next
-run skips them unchanged, so they cost no further Azure analysis.
-
-**Ctrl-C** cancels the run: running Azure requests are aborted, the open transaction is rolled back,
-the CSV log is still written and Hermine exits with code 1. A second Ctrl-C terminates immediately.
+Source files are neither moved nor deleted; the next run skips them. **Ctrl-C** aborts running
+Azure requests, rolls back the open transaction, still writes the CSV log and exits with code 1; a
+second Ctrl-C terminates immediately.
 
 ### What Gets Imported
 
-For every document of a file that the model classifies as invoice:
+| BelegManager     | Source                                                                                                    |
+|------------------|-----------------------------------------------------------------------------------------------------------|
+| Beleg name       | `<item> from <vendor> to <customer>` for a single line item (item cut to 40 characters), otherwise `Invoice <number> from <vendor> to <customer>` |
+| Number, date, amount | `InvoiceId`, `InvoiceDate`, `InvoiceTotal`                                                            |
+| VAT rate         | the rate of `TaxDetails` if there is exactly one, otherwise empty                                         |
+| Comment          | the line items and the confidence of `InvoiceTotal`                                                       |
+| Categories       | vendor name and customer name (created if missing, skipped if empty)                                      |
+| Document (asset) | the file, copied into the data directory; if the name is taken, with a `_<yyyyMMddHHmmss>` suffix         |
 
-| BelegManager      | Source                                                                                                          |
-|-------------------|-----------------------------------------------------------------------------------------------------------------|
-| Beleg name        | `<item> from <vendor> to <customer>` for a single line item (item cut to 40 characters), otherwise `Invoice <number> from <vendor> to <customer>` |
-| Number            | `InvoiceId`                                                                                                     |
-| Date              | `InvoiceDate`                                                                                                   |
-| Amount            | `InvoiceTotal`                                                                                                  |
-| VAT rate          | the rate of `TaxDetails` if there is exactly one, otherwise empty                                               |
-| Comment           | the line items and the confidence of `InvoiceTotal`                                                             |
-| Categories        | vendor name and customer name (created if missing, skipped if empty)                                           |
-| Document (asset)  | the file, copied into the data directory; if the name is taken, with a `_<yyyyMMddHHmmss>` suffix               |
-
-A file is stored as one document in BelegManager, which belongs to one Beleg. If a file contains
-several invoices, only the first one is imported; the others are reported as errors. Documents that
-are not invoices are not imported and reported as errors, too.
+A file is one document in BelegManager with one Beleg: of a file with several invoices only the first
+is imported and the others are reported as errors (the next run skips the file, so split it and
+import the parts). Documents that are not invoices are reported as errors, too.
 
 ### Re-Imports
 
 A file counts as already imported if a non-deleted BelegManager document with the same file name
 (original or stored name) has the same content (SHA-256). Then:
 
-- if the document has a Beleg, the file is **skipped** before the analysis: no Azure costs, and
-  manual changes in BelegManager are kept. This also holds if the Beleg was deleted in BelegManager,
-  so it is not created again;
-- if the document has no Beleg yet (e.g. a document added in BelegManager but not assigned), the
-  file is analyzed and a new Beleg is created and linked to it.
+- if such a document has a Beleg (even one deleted in BelegManager), the file is **skipped** before
+  the analysis: no Azure costs, and manual changes in BelegManager are kept;
+- if none has a Beleg yet (e.g. a document added in BelegManager but not assigned), the file is
+  analyzed and a new Beleg is created and linked to it.
 
-A file with the same name but different content is imported as a new document and Beleg.
+A file with the same name but different content, or the same content under another name, is
+imported as a new document and Beleg.
 
 ### CSV Import Log
 
-One row per analyzed document, or per file if it was skipped or its analysis failed:
+`_import-log-<yyyyMMddHHmmss>.csv` has one row per analyzed document, or per file if it was skipped
+or its analysis failed:
 
 ```csv
 OriginalPath,BelegID,BelegName,BelegDate,InvoiceTotal,InvoiceTotalConfidence,VatRate,Status,Error
@@ -339,95 +204,30 @@ C:\Users\<you>\Documents\BelegManager-Import\cafe2.pdf,77,Caffè from Bar Centra
 C:\Users\<you>\Documents\BelegManager-Import\scan.png,,,,,,,failed,no document recognized
 ```
 
-`Status` is `imported`, `skipped` (already imported unchanged, not analyzed again) or `failed`;
-`Error` holds the reason of a failure, which is also in the console log (`level=WARN`). Skipped rows
-show the existing Beleg and no analysis values.
+`Status` is `imported`, `skipped` (already imported unchanged) or `failed`; `Error` holds the reason,
+which is also logged as a warning on the console.
 
----
-
-## 🛡️ Error Handling
-
-| Situation                                                        | Behavior                                                                                       |
-|------------------------------------------------------------------|------------------------------------------------------------------------------------------------|
-| Missing required flag, invalid value, removed `--config` option  | Error, exit code 1, nothing is touched                                                         |
-| `BelegManager.db4` missing, other schema version, missing tables | Error, exit code 1, nothing is written                                                         |
-| Backup fails                                                     | Error, exit code 1, nothing is imported                                                        |
-| Deleting old backups fails                                       | Warning, the run continues                                                                     |
-| Network error, HTTP 408/429/5xx from Azure                       | Retried with backoff until `--di-timeout`, then the file is reported as failed                 |
-| Other HTTP 4xx (e.g. wrong key or endpoint), analysis `failed`   | The file is reported as failed, no retry                                                       |
-| No document recognized, not an invoice, further invoices in a file | Reported for that document, nothing imported for it                                          |
-| Database error while importing                                   | The document's transaction is rolled back and its copied file removed; other files continue   |
-| Ctrl-C                                                           | Requests aborted, open transaction rolled back, CSV log written, exit code 1                   |
-
-Failures of single files do not stop the run, but they set its exit code, so that scripts and the
-Windows Task Scheduler can detect them:
+## 🛡️ Exit Codes and Troubleshooting
 
 | Exit code | Meaning                                                                                         |
 |-----------|-------------------------------------------------------------------------------------------------|
 | 0         | Success: every file was imported or skipped as already imported (or there were no files)        |
-| 1         | Error: the run did not start or was interrupted (configuration, database, backup, Ctrl-C)       |
+| 1         | The run did not start or was interrupted (configuration, database, backup, Ctrl-C); see `Error:` |
 | 2         | The run completed, but documents failed (analysis, not an invoice, further invoices, database) |
 
-Check the warnings in the console and the `Status`/`Error` columns of the CSV import log. A file
-with several invoices is only reported once: its first invoice is imported, so the next run skips the
-file. Split such files and import the parts.
-
-To undo a run, close BelegManager and replace `BelegManager.db4` with the backup taken at its start
-(and remove the files it copied into the data directory).
-
----
+- **Exit code 2**: check the warnings and the `Status`/`Error` columns of the CSV log. A wrong key
+  (HTTP 401) fails every file at once; an unreachable endpoint is retried until `--di-timeout`.
+- **Undo a run**: close BelegManager, replace `BelegManager.db4` with the backup taken at its start
+  and remove the files the run copied into the data directory.
 
 ## 🔒 Security
 
-- **Keep the Azure key out of the command line.** `--di-key` is visible in the process list and in
-  your shell history; set `DI_KEY` in the environment or in a `.env` file (`.env` is git-ignored in
-  this repository) instead.
-- **Your invoices are sent to Azure.** Files are uploaded to the Document Intelligence resource you
-  configure; choose its region and pricing tier accordingly.
-- **Hermine writes into your local BelegManager database** and data directory. It backs up the
-  database before every run; backups are kept unless you set `--keep-backups`.
+- **Keep the Azure key out of the command line**: `--di-key` shows up in the process list and shell
+  history; use `DI_KEY` in the environment or `.env`, and rotate the key if it leaked.
+- **Your invoices are sent to Azure**: choose the resource's region and tier accordingly.
+- **Backups contain the same sensitive data as the database**; store and delete them accordingly.
 
 See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
-
----
-
-## 🖥️ Project Structure
-
-- [`main.go`](main.go): entry point; Ctrl-C handling and build information.
-- [`internal/cli`](internal/cli): flags, configuration (flag > env, also from `.env` > default),
-  default paths, logging setup and the run.
-- [`internal/docintel`](internal/docintel): REST client for Azure AI Document Intelligence
-  (`prebuilt-invoice`, API `2024-11-30`) with retries, plus the result types.
-- [`internal/belegmanager`](internal/belegmanager): BelegManager database and data directory:
-  validation, backups, transactions creating assets, Belege, categories and links.
-- [`internal/importer`](internal/importer): worker pool, single writer, mapping of invoices to
-  Belege, CSV import log.
-- [`internal/logctx`](internal/logctx): carries the `slog` logger in the context.
-- [`docs`](docs): [architecture](docs/ARCHITECTURE.md) and [decision records](docs/adr).
-
----
-
-## 🔧 Development
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for prerequisites, build, test and lint commands and the
-commit conventions, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how Hermine works inside.
-
----
-
-## 📚 Dependencies
-
-- [Cobra](https://github.com/spf13/cobra) for the command line.
-- [godotenv](https://github.com/joho/godotenv) to load the `.env` file.
-- [sqlx](https://github.com/jmoiron/sqlx) with the pure-Go SQLite driver
-  [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) (no cgo needed).
-- [doublestar](https://github.com/bmatcuk/doublestar) for glob patterns with `**`.
-- [google/uuid](https://github.com/google/uuid), [golang.org/x/sync](https://pkg.go.dev/golang.org/x/sync)
-  (errgroup) and [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys) (Windows known folders).
-- [Azure® AI Document Intelligence](https://azure.microsoft.com/en-us/products/ai-services/ai-document-intelligence)
-  through its REST API (no Azure SDK).
-- Logging uses the standard library's `log/slog`.
-
----
 
 ## 📜 Disclaimer
 
@@ -438,14 +238,10 @@ SteuerSparErklärung® or by Microsoft®. Azure® is a trademark of Microsoft Co
 SteuerSparErklärung® and Harry Potter® are trademarks of their respective owners. For the use of the
 name Schulte development see [TRADEMARK.md](TRADEMARK.md).
 
----
-
 ## 💬 Feedback
 
-If you have any questions, issues, or suggestions, feel free to open an issue in
-the [GitHub Issues Section](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues).
-
----
+Questions, issues or suggestions: open an [issue](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues).
+To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## 🎨 Project Name Inspiration
 

@@ -34,8 +34,8 @@ further invoices are reported (`ErrMultipleInvoices`) instead of overwriting the
 
 ## Update 2026-12
 
-The match with a linked Beleg is now checked before the analysis (`Store.FindImportedBeleg`): such
-a file is skipped and not sent to Azure again, and its Beleg is not touched, even if it is marked
-deleted. Unchanged re-imports therefore cost nothing and no longer overwrite manual edits made in
-BelegManager. The update path above remains only as a fallback, e.g. for a file listed twice in one
-run.
+The match with a linked Beleg is now checked before the analysis (`Store.FindImportedBeleg`): if
+any matching asset (not only the oldest) is linked to a Beleg, the file is skipped and not sent to
+Azure again, and that Beleg is not touched, even if it is marked deleted. Unchanged re-imports
+therefore cost nothing and no longer overwrite manual edits made in BelegManager. The update path
+above remains only as a fallback, e.g. for a file listed twice in one run.

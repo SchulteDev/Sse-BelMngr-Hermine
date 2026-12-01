@@ -50,19 +50,9 @@ Packages (details: `docs/ARCHITECTURE.md`, decisions: `docs/adr/`):
   document, invoice → Beleg mapping, `_import-log-<timestamp>.csv` in the data directory.
 - `internal/logctx` – slog logger in the context; errors are wrapped and logged once at the boundary.
 
-BelegManager data model as used here (we do not own this schema; match what the app writes):
-- `BmDoc_Asset` = the file (copied into the data directory, `internalPath` = stored file name),
-  `BmDoc_Beleg` = the receipt, `BmDoc_Kategorie` = categories (vendor and customer names become
-  categories), `BmDoc_LinkTable` = links `sourceUuid → targetUuid` (asset→beleg, category→beleg).
-- UUIDs are stored with braces: `{xxxxxxxx-…}`; timestamps as `2006-01-02T15:04:05.000Z` (local
-  time with literal `Z`, unconfirmed against BelegManager).
-- Re-import: a non-deleted asset with the file's name (by `name` or `internalPath`) and the same
-  SHA-256 content means "already imported": if it has a linked Beleg (even a deleted one), the file
-  is skipped before analysis (`Store.FindImportedBeleg`, no Azure call, Beleg untouched); if
-  unassigned, it is analyzed and gets a new Beleg. Only the first invoice of a multi-invoice file is
-  imported.
-- Exit codes: 0 success, 1 error/interrupted, 2 run completed but documents failed
-  (`errImportFailures`); CSV log columns end with `Status` (imported/skipped/failed) and `Error`.
+BelegManager owns the database schema; write rows exactly the way the app does. Data model,
+re-import detection, transactions and exit codes: `docs/ARCHITECTURE.md` ("Key Invariants",
+"BelegManager Data Model"); user-visible behavior: `README.md`.
 
 ## Rules
 
@@ -76,4 +66,3 @@ BelegManager data model as used here (we do not own this schema; match what the 
 - GitHub Actions are pinned by commit SHA with a version comment; Renovate updates them.
 - Branch protection requires the checks `test`, `lint`, `build` and `SonarCloud Code Analysis`;
   keep these job names in `ci.yml` (`test` is the gate job over the OS matrix).
-- `docs/modernization-audit-2026-12.md` holds the rated improvement backlog and its status.
