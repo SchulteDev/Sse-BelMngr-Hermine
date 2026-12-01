@@ -17,19 +17,32 @@ Go version comes from `go.mod` (`GOTOOLCHAIN=auto` downloads it). On this dev ma
 export PATH=$HOME/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.4.linux-amd64/bin:$PATH:$HOME/go/bin
 ```
 
+The `Makefile` is the single entry point (`make help` lists targets); CI runs the same targets.
+
 ```bash
-go build ./...
-go test -race ./...                                                   # all tests
+make check     # everything below except mutation: fmt-check lint vet test cover tidy-check
+               # fix-check deadcode cross policy-check vuln
+make quick     # build, vet, lint, tests (no race/coverage) – what the Stop hook runs
+make fmt       # golangci-lint fmt: gofumpt + goimports (local prefix = module path)
+make mutation  # gremlins, slow (~1 min); thresholds in .gremlins.yaml
+make fuzz      # every Fuzz* target for FUZZTIME (default 10s)
 go test -race -run 'TestImporter_Run_belegManager' ./internal/importer   # single test
-go test -fuzz=FuzzParseVATRate ./internal/docintel                     # fuzz VAT parsing
-golangci-lint run ./...        # v2, config in .golangci.yml (default: all, see disables)
-golangci-lint fmt              # gofumpt + goimports (local prefix = module path)
-govulncheck ./...
-GOOS=windows go build ./...    # Windows is the main target; keep it compiling
 ```
 
-Tools installed with a non-matching Go refuse this module ("built with go1.26"); install them with
-`GOTOOLCHAIN=go1.27.4 go install …`.
+Tools installed with a non-matching Go refuse this module ("built with go1.26"); `make tools`
+installs golangci-lint, govulncheck and gremlins in the pinned versions with the go.mod Go.
+
+## Definition of done
+
+- `make check` passes: coverage ≥ 90 % total / 85 % per package / 70 % per file
+  (`.testcoverage.yml`), no dead code (tests count as callers), `go mod tidy`/`go fix` clean,
+  lint clean for linux and `GOOS=windows`. `make mutation` keeps efficacy and mutant coverage
+  ≥ 90 % (own CI job). Never lower a threshold or add an exclusion to get green; write tests.
+- Claude Code hooks (`.claude/hooks/`): every edited `.go` file is formatted automatically; Bash
+  commands touching `BelegManager-Daten` or running the CLI without
+  `--beleg-manager-data-directory` are blocked; when Go files differ from HEAD, stopping runs
+  `make quick` and you must fix what fails. Git hooks (`make hooks`) check formatting of staged
+  Go files and Conventional Commit subjects.
 
 `TestClient_Analyze_live` (internal/docintel) calls real Azure and is skipped unless `DI_ENDPOINT`
 and `DI_KEY` are set in the environment (the test does not read `.env`).
