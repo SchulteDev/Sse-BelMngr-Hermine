@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Enforces Conventional Commits (https://www.conventionalcommits.org/) for the subject line, which
+# release-please turns into versions and CHANGELOG.md. Enable with `make hooks`.
+set -euo pipefail
+
+# First line that is neither empty nor a comment.
+subject=$(grep -vE '^[[:space:]]*(#|$)' "$1" | head -n 1 || true)
+
+types='build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test'
+if [[ $subject =~ ^($types)(\([a-z0-9._/-]+\))?!?:\ [^[:space:]] ]] ||
+	[[ $subject =~ ^(Merge\ |Revert\ \"|fixup!\ |squash!\ |amend!\ ) ]]; then
+	exit 0
+fi
+
+cat >&2 <<MSG
+commit-msg: the subject is not a Conventional Commit:
+  ${subject:-<empty>}
+Expected: <type>[(scope)][!]: <description>, with type one of
+  ${types//|/, }
+e.g. "feat(importer): import all invoices of a file" or "fix!: drop the --config option".
+MSG
+exit 1
