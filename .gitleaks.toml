@@ -1,4 +1,4 @@
-# gitleaks (`make secrets`): the default secret rules plus personal home directories, which leak
+# gitleaks (`go tool mage secrets`): the default secret rules plus personal home directories, which leak
 # easily from tool output into docs and tests.
 [extend]
 useDefault = true

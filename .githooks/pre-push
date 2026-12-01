@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Runs `make -j check` before every push. Skip once with `git push --no-verify`. Enable with `make hooks`.
+# Runs `go tool mage` (check) before every push. Skip once with `git push --no-verify`. Enable with
+# `go tool mage hooks`.
 set -euo pipefail
 
-PATH="$PATH:$(go env GOPATH)/bin"
 cd "$(git rev-parse --show-toplevel)"
 
-if ! make -j check; then
-	echo "pre-push: 'make check' failed; fix the first failing target above (re-run it alone, e.g. 'make lint')." >&2
+if ! go tool mage check; then
+	echo "pre-push: 'go tool mage check' failed; fix the first failing target above (re-run it alone, e.g. 'go tool mage lint')." >&2
 	exit 1
 fi

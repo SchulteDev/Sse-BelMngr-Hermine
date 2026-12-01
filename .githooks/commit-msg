@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Enforces Conventional Commits (https://www.conventionalcommits.org/) for the subject line, which
-# release-please turns into versions and CHANGELOG.md. Enable with `make hooks`.
+# release-please turns into versions and CHANGELOG.md. Enable with `go tool mage hooks`.
 set -euo pipefail
 
 # First line that is neither empty nor a comment.

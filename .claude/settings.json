@@ -14,8 +14,7 @@
       "Bash(golangci-lint run *)",
       "Bash(govulncheck *)",
       "Bash(actionlint *)",
-      "Bash(goreleaser check *)",
-      "Bash(make *)"
+      "Bash(goreleaser check *)"
     ],
     "deny": [
       "Read(~/Documents/BelegManager-Daten/**)",

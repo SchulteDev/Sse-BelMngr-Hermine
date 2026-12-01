@@ -1,20 +1,13 @@
 #!/usr/bin/env bash
 # Fails the commit if golangci-lint (including the gofumpt/goimports formatting check) finds
-# something in the working tree when Go files are staged. Enable with `make hooks`.
+# something in the working tree when Go files are staged. Enable with `go tool mage hooks`.
 set -euo pipefail
-
-PATH="$PATH:$(go env GOPATH)/bin"
 
 [[ -n $(git diff --cached --name-only --diff-filter=ACMR -- '*.go') ]] || exit 0
 
-if ! command -v golangci-lint >/dev/null 2>&1; then
-	echo "pre-commit: golangci-lint not found, lint not checked (CI will); run 'make tools'." >&2
-	exit 0
-fi
-
-if ! out=$(golangci-lint run --allow-parallel-runners ./... 2>&1); then
+if ! out=$(go tool -modfile=tools/go.mod golangci-lint run --allow-parallel-runners ./... 2>&1); then
 	echo "$out" >&2
-	echo "pre-commit: golangci-lint found the issues above ('make fmt' fixes formatting; the 'Sonar go:S...'" >&2
+	echo "pre-commit: golangci-lint found the issues above ('go tool mage fmt' fixes formatting; the 'Sonar go:S...'" >&2
 	echo "comments in .golangci.yml name the SonarQube rule behind a setting). Fix them, then commit again." >&2
 	exit 1
 fi

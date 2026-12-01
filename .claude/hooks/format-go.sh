@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # PostToolUse hook (Edit|Write|MultiEdit): formats an edited Go file of this repository with
 # `golangci-lint fmt`, then runs `golangci-lint run` (which includes go vet) on the file's package
-# and hands findings to Claude as additionalContext (at most 40 lines). Never blocks.
+# and hands findings to Claude as additionalContext (at most 40 lines). Never blocks. golangci-lint
+# comes from tools/go.mod via `go tool`.
 set -uo pipefail
 
 # shellcheck source=lib.sh
@@ -25,26 +26,24 @@ case "$file" in
 *) exit 0 ;;
 esac
 
-if ! command -v golangci-lint >/dev/null 2>&1; then
-	echo "format-go hook: golangci-lint not found, $file not formatted or linted (install it with make tools)" >&2
-	exit 0
-fi
-
 cd "$project" || exit 0
-if ! out=$(golangci-lint fmt "$file" 2>&1); then
+lint=(go tool -modfile=tools/go.mod golangci-lint)
+if ! out=$("${lint[@]}" fmt "$file" 2>&1); then
 	echo "format-go hook: golangci-lint fmt failed for $file:" >&2
 	echo "$out" >&2
 fi
 
 pkg=./$(dirname "${file#"$project"/}")
+# The magefiles build only with the "mage" tag and are not linted.
+[[ $pkg == ./magefiles ]] && exit 0
 limit=()
 command -v timeout >/dev/null 2>&1 && limit=(timeout 30)
-findings=$("${limit[@]}" golangci-lint run --allow-parallel-runners --show-stats=false "$pkg" 2>&1)
+findings=$("${limit[@]}" "${lint[@]}" run --allow-parallel-runners --show-stats=false "$pkg" 2>&1)
 [[ -n $findings ]] || exit 0
 
 lines=$(wc -l <<<"$findings")
 (( lines <= 40 )) || findings="$(head -n 40 <<<"$findings")
-... $((lines - 40)) more lines; run: golangci-lint run $pkg"
+... $((lines - 40)) more lines; run: ${lint[*]} run $pkg"
 emit_context PostToolUse "golangci-lint findings in $pkg after editing $file. Fix them now (or say why one is a false positive):
 $findings"
 exit 0

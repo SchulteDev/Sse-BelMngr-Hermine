@@ -17,7 +17,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-# The jobs run Makefile targets; tool versions live in the Makefile (GoReleaser: latest v2).
+# The jobs run mage targets (magefiles/) with the tools pinned in tools/go.mod, which `go tool` builds
+# and setup-go caches with the modules (hence tools/go.sum in the cache key; the build job uses no tools
+# and keeps its own key). GoReleaser: latest v2.
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -25,7 +27,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Full history: make secrets scans all commits.
+          # Full history: the secrets target scans all commits.
           fetch-depth: 0
           persist-credentials: false
       - name: Set up Go
@@ -33,10 +35,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Install golangci-lint and gitleaks
-        run: make tool-golangci-lint tool-gitleaks
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
       - name: Lint and repository checks
-        run: make -j --output-sync=target lint tidy-check fix-check deadcode secrets policy-check shellcheck fuzz
+        run: go tool mage lint tidyCheck fixCheck deadcode secrets policyCheck shellcheck fuzz
 
   unit-tests:
     name: test (${{ matrix.os }})
@@ -45,10 +48,12 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            race: -race
+            race: true
+            target: cover
           # No -race on Windows: the race detector needs cgo and a C toolchain.
           - os: windows-latest
-            race: ''
+            race: false
+            target: test
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -63,18 +68,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      # The Windows runner image has no GNU make.
-      - name: Install make
-        if: ${{ runner.os == 'Windows' }}
-        run: choco install make --no-progress
-      - name: Test
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+      - name: Test (${{ matrix.target }})
         env:
           RACE: ${{ matrix.race }}
-        run: make test RACE="$RACE"
-      - name: Coverage gate
-        if: ${{ matrix.os == 'ubuntu-latest' }}
-        # -o test: gate the profile of the step above instead of testing again.
-        run: make -o test cover
+          TARGET: ${{ matrix.target }}
+        run: go tool mage "$TARGET"
       - name: Upload coverage for the sonar job
         if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -110,8 +111,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
       - name: Mutation testing
-        run: make tool-gremlins mutation
+        run: go tool mage mutation
 
   sonar:
     needs: unit-tests
@@ -150,8 +154,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
       - name: govulncheck
-        run: make tool-govulncheck vuln
+        run: go tool mage vuln
 
   build:
     runs-on: ubuntu-latest
@@ -166,7 +173,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Cross-compile
-        run: make cross
+        run: go tool mage cross
       - name: Check GoReleaser config
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:

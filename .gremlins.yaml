@@ -1,4 +1,4 @@
-# Mutation testing gate for `make mutation` (github.com/go-gremlins/gremlins).
+# Mutation testing gate for `go tool mage mutation` (github.com/go-gremlins/gremlins).
 # Efficacy = killed / (killed + lived); mutant coverage = (killed + lived) / all mutants.
 # Thresholds are set just below the current values (ratchet: raise them, never lower them to get green).
 unleash:

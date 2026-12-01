@@ -1,5 +1,5 @@
-# Coverage gate for `make cover` (github.com/vladopajic/go-test-coverage).
-# The profile comes from `make test`; thresholds are percentages, set just below the current values
+# Coverage gate for `go tool mage cover` (github.com/vladopajic/go-test-coverage).
+# The profile comes from `go tool mage test`; thresholds are percentages, set just below the current values
 # (ratchet: raise them when coverage grows, never lower them to get green).
 profile: coverage.out
 
