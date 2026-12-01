@@ -56,8 +56,7 @@ and `DI_KEY` are set in the environment (the test does not read `.env`).
 Packages (details: `docs/ARCHITECTURE.md`, decisions: `docs/adr/`):
 - `main.go` – signal.NotifyContext (Ctrl-C cancels, rolls back), build info via `-ldflags -X`.
 - `internal/cli` – cobra config (flag > env with `-`→`_` > default; `.env` in cwd; no viper, no
-  config file: hidden `--config` only errors, ADR 0007), default paths (Documents known folder /
-  XDG), slog setup, run flow.
+  config file, ADR 0007), default paths (Documents known folder / XDG), slog setup, run flow.
 - `internal/docintel` – raw REST client: submit, poll `Operation-Location`, retry 408/429/5xx with
   backoff + `Retry-After`, per-document `--di-timeout`.
 - `internal/belegmanager` – `Store`: open + validate DB (schema **22003**, six `BmDoc_*` tables,

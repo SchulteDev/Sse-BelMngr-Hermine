@@ -27,5 +27,5 @@ func run() int {
 
 	info := cli.BuildInfo{Version: version, Commit: commit, Date: date}.WithModuleBuildInfo()
 
-	return cli.Execute(ctx, info)
+	return cli.Execute(ctx, info, os.Args[1:], os.Stdout, os.Stderr)
 }

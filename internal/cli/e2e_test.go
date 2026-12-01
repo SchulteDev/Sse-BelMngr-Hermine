@@ -162,18 +162,15 @@ func runRootCommand(ctx context.Context, t *testing.T, importDir, dataDir, diEnd
 	t.Helper()
 
 	var out bytes.Buffer
-	cmd := NewRootCommand(BuildInfo{}) //nolint:contextcheck // RunE passes cmd.Context(), which is ctx
-	cmd.SetArgs([]string{
+	args := []string{
 		"--" + flagFilesToImportGlob, filepath.Join(importDir, "*.png"),
 		"--" + flagBelegManagerDataDir, dataDir,
 		"--" + flagDIEndpoint, diEndpoint,
 		"--" + flagConcurrency, "1",
 		"--" + flagLogLevel + "=debug",
-	})
-	cmd.SetOut(&out)
-	cmd.SetErr(&out)
+	}
 
-	run := e2eRun{exitCode: exitCode(cmd.ExecuteContext(ctx)), output: out.String()}
+	run := e2eRun{exitCode: Execute(ctx, BuildInfo{}, args, &out, &out), output: out.String()}
 	t.Log("Output of the run:\n" + run.output)
 
 	logFiles, logGlobErr := filepath.Glob(filepath.Join(dataDir, "_import-log-*.csv"))

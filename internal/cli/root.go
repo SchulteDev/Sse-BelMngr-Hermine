@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"io"
 
 	"github.com/spf13/cobra"
 )
@@ -34,11 +35,15 @@ const (
 	exitImportFailures = 2
 )
 
-// Execute runs the root command with the arguments of the process and returns the exit code: 0 on success,
-// 2 if documents failed to import, 1 for any other error.
-func Execute(ctx context.Context, info BuildInfo) int {
-	//nolint:contextcheck // RunE passes cmd.Context(), which is ctx
-	return exitCode(NewRootCommand(info).ExecuteContext(ctx))
+// Execute runs the root command with args (without the program name), writing to out and errOut, and returns
+// the exit code: 0 on success, 2 if documents failed to import, 1 for any other error.
+func Execute(ctx context.Context, info BuildInfo, args []string, out, errOut io.Writer) int {
+	cmd := NewRootCommand(info) //nolint:contextcheck // RunE passes cmd.Context(), which is ctx
+	cmd.SetArgs(args)
+	cmd.SetOut(out)
+	cmd.SetErr(errOut)
+
+	return exitCode(cmd.ExecuteContext(ctx))
 }
 
 // exitCode maps the error of the root command to the exit code of the process.
@@ -73,18 +78,15 @@ func newRootCommand(info BuildInfo, run runFunc) *cobra.Command {
 		cmd.PrintErrln("Warning: Error determining the user's documents directory: ", err)
 		documentsDir = ""
 	}
-	registerFlags(cmd.Flags(), cfg, documentsDir)
+	options := registerFlags(cmd.Flags(), cfg, documentsDir)
 	cobra.CheckErr(cmd.MarkFlagRequired(flagDIKey))
 	cobra.CheckErr(cmd.MarkFlagRequired(flagDIEndpoint))
 
 	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
-		if cmd.Flags().Changed(flagConfig) {
-			return errConfigFlagRemoved
-		}
 		if err := loadDotEnv(); err != nil {
 			cmd.PrintErrln("Warning: Error loading .env file: ", err)
 		}
-		if err := applyEnvironment(cmd.Flags()); err != nil {
+		if err := applyEnvironment(cmd.Flags(), options); err != nil {
 			return err
 		}
 

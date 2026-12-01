@@ -26,12 +26,8 @@ func isolateEnvironment(t *testing.T) string {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("XDG_DOCUMENTS_DIR", "")
-	configEnvVars := []string{
-		"FILES_TO_IMPORT_GLOB", "BELEG_MANAGER_DATA_DIRECTORY", "KEEP_BACKUPS",
-		"DI_KEY", "DI_ENDPOINT", "CONCURRENCY", "DI_TIMEOUT", "LOG_LEVEL",
-	}
-	for _, name := range configEnvVars {
-		t.Setenv(name, "")
+	for _, option := range registerFlags(pflag.NewFlagSet("options", pflag.ContinueOnError), &Config{}, "") {
+		t.Setenv(envVarName(option), "")
 	}
 
 	dataDir := t.TempDir()
@@ -155,37 +151,10 @@ func TestConfig_invalidEnvironmentValues(t *testing.T) {
 	require.ErrorContains(t, err, `environment variable DI_TIMEOUT: invalid argument "soon" for "--di-timeout"`)
 }
 
-func TestConfig_removedConfigFlag(t *testing.T) {
-	for _, args := range [][]string{{"--config", "hermine.yaml"}, {"-c", "hermine.yaml"}} {
-		t.Run(args[0], func(t *testing.T) {
-			dataDir := isolateEnvironment(t)
-
-			_, err := executeForConfig(t, append(args, "--di-key", "k", "--di-endpoint", "e",
-				"--beleg-manager-data-directory", dataDir)...)
-
-			require.ErrorIs(t, err, errConfigFlagRemoved)
-			require.ErrorContains(t, err, "--config is no longer supported")
-		})
-	}
-}
-
-func TestConfig_configFlagIsHidden(t *testing.T) {
-	isolateEnvironment(t)
-	cmd := NewRootCommand(BuildInfo{})
-	var out bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetArgs([]string{"--help"})
-
-	require.NoError(t, cmd.ExecuteContext(t.Context()))
-	assert.Contains(t, out.String(), "--di-key")
-	assert.NotContains(t, out.String(), "--config")
-}
-
 func TestConfig_unrelatedEnvironmentVariablesAreIgnored(t *testing.T) {
 	dataDir := isolateEnvironment(t)
 	t.Setenv("HELP", "yes")
 	t.Setenv("VERSION", "1.2.3")
-	t.Setenv("CONFIG", "hermine.yaml")
 
 	_, err := executeForConfig(t, "--di-key", "k", "--di-endpoint", "e", "--beleg-manager-data-directory", dataDir)
 
@@ -236,7 +205,7 @@ func Test_applyEnvironment_returnsInvalidValueError(t *testing.T) {
 	flags.IntVar(&intValue, "hermine-test-int-flag", 1, "")
 	flags.StringVar(&stringValue, "hermine-test-string-flag", "default", "")
 
-	err := applyEnvironment(flags)
+	err := applyEnvironment(flags, []string{"hermine-test-int-flag", "hermine-test-string-flag"})
 
 	require.ErrorContains(t, err, "HERMINE_TEST_INT_FLAG")
 	assert.Equal(t, 1, intValue)

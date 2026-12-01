@@ -41,7 +41,7 @@ sequenceDiagram
     participant BM as belegmanager.Store
     participant IM as importer
     participant DI as docintel.Client
-    CLI ->> CLI: PreRunE: reject --config, load .env, apply env vars, validate
+    CLI ->> CLI: PreRunE: load .env, apply env vars, validate
     CLI ->> CLI: glob files (stop with exit 0 if none)
     CLI ->> BM: Open (schema 22003, six BmDoc_* tables)
     CLI ->> BM: Backup (VACUUM INTO), PruneBackups

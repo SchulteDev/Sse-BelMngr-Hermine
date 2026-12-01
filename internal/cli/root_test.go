@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -50,16 +49,13 @@ func requiredArgs(dataDir string) []string {
 
 func TestExecute(t *testing.T) {
 	dataDir := isolateEnvironment(t)
-	originalArgs := os.Args
-	t.Cleanup(func() { os.Args = originalArgs })
+	var out, errOut bytes.Buffer
 
-	os.Args = []string{"Sse-BelMngr-Hermine", "--unknown-flag"}
-	assert.Equal(t, exitError, Execute(t.Context(), BuildInfo{}))
+	assert.Equal(t, exitError, Execute(t.Context(), BuildInfo{}, []string{"--config", "hermine.yaml"}, &out, &errOut))
+	assert.Contains(t, errOut.String(), "unknown flag: --config")
 
 	// No files to import: the run ends successfully before opening the database.
-	os.Args = []string{
-		"Sse-BelMngr-Hermine", "--" + flagFilesToImportGlob, filepath.Join(t.TempDir(), "*.pdf"), "--" + flagLogLevel, "error",
-	}
-	os.Args = append(os.Args, requiredArgs(dataDir)...)
-	assert.Equal(t, exitOK, Execute(t.Context(), BuildInfo{}))
+	args := append([]string{"--" + flagFilesToImportGlob, filepath.Join(t.TempDir(), "*.pdf")}, requiredArgs(dataDir)...)
+	assert.Equal(t, exitOK, Execute(t.Context(), BuildInfo{}, args, &out, &errOut))
+	assert.Contains(t, out.String(), `msg="No files to import found"`)
 }

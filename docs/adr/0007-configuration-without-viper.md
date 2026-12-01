@@ -16,9 +16,9 @@ the key anyway.
 
 ## Decision
 
-Remove viper and the config file option. After loading `.env`, `PreRunE` visits all flags; every
-flag not given on the command line whose environment variable (flag name upper-cased, `-` → `_`, e.g.
-`DI_KEY`) is set and non-empty is set to that value with `FlagSet.Set`.
+Remove viper and the config file option. After loading `.env`, `PreRunE` visits the options; every
+option not given on the command line whose environment variable (flag name upper-cased, `-` → `_`,
+e.g. `DI_KEY`) is set and non-empty is set to that value with `FlagSet.Set`.
 
 - Precedence: flag > environment variable (variables already in the environment win over `.env`) >
   default.
@@ -26,8 +26,6 @@ flag not given on the command line whose environment variable (flag name upper-c
 - `FlagSet.Set` marks the flag as changed, so the required `--di-key`/`--di-endpoint` can still be
   satisfied from the environment (cobra checks required flags after `PreRunE`).
 - Invalid values are collected with `errors.Join` and reported together; valid ones are applied.
-- `--config`/`-c` stays as a hidden flag whose use fails with an error pointing to environment
-  variables and `.env`, instead of cobra's generic "unknown flag".
 
 ## Consequences
 
@@ -38,3 +36,9 @@ flag not given on the command line whose environment variable (flag name upper-c
 - The configuration code is about 20 lines without reflection or type conversion of its own; parsing
   stays in pflag, so a value is parsed the same way as flag or as environment variable.
 - No hierarchical or per-user config file; a `.env` is per working directory.
+
+## Update 2026-12
+
+The hidden `--config`/`-c` flag that failed with a pointer to `.env` was removed; cobra now reports
+"unknown flag: --config", and the README names the replacement. Only the options themselves are
+read from the environment, so `--help` and `--version` never are.
