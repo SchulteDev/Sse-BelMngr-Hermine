@@ -19,7 +19,7 @@ GOVULNCHECK_VERSION ?= v1.10.0
 # renovate: datasource=go depName=github.com/go-gremlins/gremlins
 GREMLINS_VERSION ?= v0.7.0
 # renovate: datasource=go depName=github.com/vladopajic/go-test-coverage/v2
-GO_TEST_COVERAGE_VERSION ?= v2.23.0
+GO_TEST_COVERAGE_VERSION ?= v2.23.1
 # renovate: datasource=go depName=golang.org/x/tools
 X_TOOLS_VERSION ?= v0.53.0
 # renovate: datasource=go depName=golang.org/x/tools/gopls
