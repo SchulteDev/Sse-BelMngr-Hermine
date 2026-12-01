@@ -1,2 +1,4 @@
 # Mirrors SonarQube Cloud shell:S7688 ("use [[ instead of [") for the bash scripts and hooks.
 enable=require-double-brackets
+# Resolves `# shellcheck source=lib.sh` relative to the sourcing script.
+source-path=SCRIPTDIR
