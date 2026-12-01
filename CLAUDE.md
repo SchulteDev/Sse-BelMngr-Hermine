@@ -6,7 +6,7 @@ into the SQLite database of the desktop app "SteuerSparErklärung BelegManager".
 ## Read first
 
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) before the first change of a session: commands, definition of
-  done (`make check`), tests and test data, quality gates, engineering philosophy, commits.
+  done (`go tool mage`), tests and test data, quality gates, engineering philosophy, commits.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) before changing `internal/`;
   [`docs/adr/`](docs/adr) before reversing a decision; [`README.md`](README.md) for user-visible
   behavior.
@@ -25,7 +25,7 @@ non-existent path, so a run without the flag fails.
 [`.claude/hooks/`](.claude/hooks) feed results back; act on them in the same turn:
 
 - After a Go edit, the file is formatted and its package linted; fix the reported findings.
-- Before you stop with changed Go files, `make quick` must pass. The Stop hook blocks once with the
+- Before you stop with changed Go files, `go tool mage quick` must pass. The Stop hook blocks once with the
   failure, then lets you stop: fix it, do not stop again.
 - After `git push`, once CI has finished: check SonarQube Cloud with the sonarqube MCP tools
   (project key in `sonar-project.properties`, setup in CONTRIBUTING.md), or on sonarcloud.io if
