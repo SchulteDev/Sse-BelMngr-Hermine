@@ -1,0 +1,64 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# Release binaries for Sse-BelMngr-Hermine.
+# Run by .github/workflows/release-please.yml after release-please has created
+# the tag and GitHub release; GoReleaser only attaches the artifacts.
+version: 2
+
+project_name: Sse-BelMngr-Hermine
+
+builds:
+  - id: hermine
+    main: .
+    binary: Sse-BelMngr-Hermine
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{.Version}} -X main.commit={{.Commit}} -X main.date={{.CommitDate}}
+    mod_timestamp: '{{ .CommitTimestamp }}'
+    goos:
+      - windows
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - id: hermine
+    ids:
+      - hermine
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    # Fixed mtimes keep the archives reproducible.
+    builds_info:
+      mtime: '{{ .CommitDate }}'
+    files:
+      - src: LICENSE
+        info: &fileinfo
+          mtime: '{{ .CommitDate }}'
+      - src: README.md
+        info: *fileinfo
+      - src: CHANGELOG.md
+        info: *fileinfo
+      - src: TRADEMARK.md
+        info: *fileinfo
+
+checksum:
+  name_template: '{{ .ProjectName }}_{{ .Version }}_checksums.txt'
+  algorithm: sha256
+
+sboms:
+  - artifacts: archive
+
+release:
+  # release-please owns the GitHub release and its notes; only add assets.
+  mode: keep-existing
+
+changelog:
+  disable: true
