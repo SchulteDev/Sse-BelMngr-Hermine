@@ -5,8 +5,9 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 	"github.com/stretchr/testify/assert"
+
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
 func Test_parseLogLevel(t *testing.T) {

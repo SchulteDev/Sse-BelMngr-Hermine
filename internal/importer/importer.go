@@ -9,10 +9,11 @@ import (
 	"log/slog"
 	"path/filepath"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager"
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/docintel"
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
-	"golang.org/x/sync/errgroup"
 )
 
 // ErrNotAnInvoice is returned for analyzed documents that Document Intelligence did not classify as invoice.

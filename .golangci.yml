@@ -28,3 +28,11 @@ linters:
       - path: _test\.go
         linters:
           - funlen
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/SchulteDev/Sse-BelMngr-Hermine

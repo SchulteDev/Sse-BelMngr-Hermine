@@ -9,10 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager"
 	"github.com/joho/godotenv"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
+
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager"
 )
 
 const defaultBelegManagerImportPath = "BelegManager-Import"

@@ -5,9 +5,10 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/docintel"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/docintel"
 )
 
 func Test_comment(t *testing.T) {
@@ -103,6 +104,7 @@ func Test_comment(t *testing.T) {
 		})
 	}
 }
+
 func Test_invoiceName(t *testing.T) {
 	tests := []struct {
 		name           string

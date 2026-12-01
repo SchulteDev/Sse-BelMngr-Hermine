@@ -13,8 +13,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 	"github.com/jmoiron/sqlx"
+
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
 // Tx is a database transaction for importing documents. Files copied into the data directory within the

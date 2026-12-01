@@ -8,11 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager"
 )
 
 // isolateEnvironment runs the test in an empty working directory (no .env), with a fresh home directory and

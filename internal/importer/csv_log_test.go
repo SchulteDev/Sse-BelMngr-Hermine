@@ -7,10 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager"
-	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/docintel"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager"
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/docintel"
 )
 
 const testBelegName = "Test Beleg"

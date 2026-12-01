@@ -6,12 +6,13 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/bmatcuk/doublestar/v4"
+	"github.com/spf13/cobra"
+
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager"
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/docintel"
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/importer"
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
-	"github.com/bmatcuk/doublestar/v4"
-	"github.com/spf13/cobra"
 )
 
 // runImport backs up the BelegManager database, imports the files matching cfg.FilesToImportGlob and writes the
