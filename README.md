@@ -23,18 +23,6 @@ sequenceDiagram
     Hermine ->> BelegManager: Create Belege
 ```
 
-## Contents
-
-* [Installation](#installation)
-* [Quick Start](#quick-start)
-* [Configuration](#configuration)
-* [What a Run Does](#what-a-run-does)
-    * [What Gets Imported](#what-gets-imported)
-    * [Re-Imports](#re-imports)
-    * [CSV Import Log](#csv-import-log)
-* [Exit Codes and Troubleshooting](#exit-codes-and-troubleshooting)
-* [Disclaimer](#disclaimer)
-
 ## Installation
 
 You need:
@@ -120,8 +108,7 @@ directory on Linux and `~/Documents` on macOS; `--help` shows the resolved paths
 - **Invalid values:** an invalid number, duration, endpoint URL or log level (e.g.
   `CONCURRENCY=many`) is an error.
 - **`.env` file:** settings in a `.env` file in the **current working directory** are loaded on
-  every run; variables already set in the environment win. There is no other config file (the former
-  `--config` option is gone; move its settings into `.env`).
+  every run; variables already set in the environment win. There is no other config file.
 
 ```dotenv
 DI_ENDPOINT=https://<your-resource>.cognitiveservices.azure.com/

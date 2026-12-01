@@ -100,7 +100,7 @@ test database in a temporary directory, never to real BelegManager data.
   `CHANGELOG.md` from them; never edit `CHANGELOG.md` by hand.
 - Merging the release PR ([`release-please.yml`](.github/workflows/release-please.yml)) tags the
   release; GoReleaser ([`.goreleaser.yaml`](.goreleaser.yaml)) then attaches binaries, checksums,
-  SBOMs and build provenance ([ADR 0006](docs/adr/0006-goreleaser-release-please-build-provenance.md)).
+  SBOMs and build provenance.
 - A release PR opened with the default `GITHUB_TOKEN` gets no status checks. To get them, install a
   GitHub App with *Contents* and *Pull requests* read/write on this repository and set the
   repository variable `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY`.

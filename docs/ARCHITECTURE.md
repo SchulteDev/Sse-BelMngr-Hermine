@@ -23,7 +23,7 @@ flowchart LR
 | Package                 | Responsibility                                                                                    |
 |-------------------------|---------------------------------------------------------------------------------------------------|
 | `main`                  | Signal context (Ctrl-C, SIGTERM); build info from `-ldflags -X` or `debug.ReadBuildInfo`.         |
-| `internal/cli`          | Cobra command, flags, environment and `.env` ([ADR 0007](adr/0007-configuration-without-viper.md)), default paths per OS, logger, `runImport`, exit codes. |
+| `internal/cli`          | Cobra command, flags, environment and `.env`, default paths per OS, logger, `runImport`, exit codes. |
 | `internal/docintel`     | REST client for the `prebuilt-invoice` model ([ADR 0001](adr/0001-raw-rest-client-for-document-intelligence.md)); result types and field accessors. |
 | `internal/belegmanager` | `Store` (open, validate, backup, pruning, re-import lookup) and `Tx` (Beleg, asset, categories, links; file compensation); test helpers in `bmtest`. |
 | `internal/importer`     | Worker pool over an `Analyzer` (the Azure boundary) and the `Store`; invoice → `BelegData` mapping; CSV import log. |
@@ -59,37 +59,15 @@ sequenceDiagram
 
 ## Key Invariants
 
-- **Schema guard.** `belegmanager.Open` refuses a database whose `databaseVersion` is not
-  `supportedDBVersion` or that lacks one of the `BmDoc_*` tables it checks. The schema belongs to
-  BelegManager: Hermine writes rows the way the app does and never changes the schema.
-- **Backup before writing.** `Store.Backup` runs `VACUUM INTO` before the first write; a failed
-  backup aborts the run ([ADR 0003](adr/0003-vacuum-into-backups-with-opt-in-pruning.md)). Backup and
-  CSV log are named with one run timestamp (`RunTimestampLayout`) and created exclusively, so they are
-  never overwritten.
-- **Single database user.** Up to `--concurrency` files are analyzed at a time, but a one-slot
-  semaphore lets only one re-import lookup or transaction touch the database; waiting for it ends
-  when the context is canceled ([ADR 0004](adr/0004-single-writer-and-per-document-transactions.md)).
-- **One transaction per document.** `Begin` → `CreateBeleg` → `LinkCategory` → `Commit`, with a
-  deferred `Rollback` that is a no-op after `Commit`. `Tx` removes the files it copied into the data
-  directory on `Rollback`; all file writes go through an `os.Root` confined to the data directory.
-- **Re-import detection** ([ADR 0005](adr/0005-content-hash-reimport-detection.md)).
-  `FindImported` runs before the analysis and considers the non-deleted assets, oldest first, whose
-  `name` or `internalPath` equals the file's base name and whose stored file has the same size and
-  SHA-256:
-  - one of them is linked to a Beleg (even a deleted one): the file is skipped;
-  - otherwise the oldest is returned as unassigned, and `CreateBeleg` links the new Beleg to it,
-    unless the transaction finds it linked in the meantime (an identical file earlier in the run);
-  - else `CreateBeleg` copies the file and creates a new asset.
-- **One invoice per file.** A file is one asset with one Beleg; further invoices fail with
-  `ErrMultipleInvoices`.
-- **Errors are logged once**, at a boundary: per file in `importer.processFile` (warning, the run
-  continues), fatal ones by Cobra (`Error: …`). Lower layers wrap with `%w` and return
-  ([ADR 0002](adr/0002-log-slog-instead-of-logrus.md)).
-- **Exit codes** (`cli.Execute`, meanings in the README): `errImportFailures`, returned after the CSV
-  log is written, maps to 2; every other error, including Ctrl-C, to 1.
-- **Cancellation.** Ctrl-C cancels the root context: HTTP requests abort, a waiting import stops, the
-  open transaction is rolled back. After a hard kill SQLite rolls back from its journal on the next
-  open, but a file copied in that transaction may stay in the data directory without an asset.
+- **Schema guard:** `belegmanager.Open` refuses another `databaseVersion` or a missing `BmDoc_*` table; rows are written the way BelegManager does, the schema is never changed.
+- **Backup before writing:** `VACUUM INTO` before the first write, a failed backup aborts the run; backup and CSV log share one run timestamp and are never overwritten ([ADR 0003](adr/0003-vacuum-into-backups-with-opt-in-pruning.md)).
+- **Single database user:** many files are analyzed at a time, but one semaphore slot serializes lookups and transactions ([ADR 0004](adr/0004-single-writer-and-per-document-transactions.md)).
+- **One transaction per document:** `Begin` → `CreateBeleg` → `LinkCategory` → `Commit`; `Rollback` also removes the files copied in it, all file writes go through an `os.Root` on the data directory ([ADR 0004](adr/0004-single-writer-and-per-document-transactions.md)).
+- **Re-import detection:** a non-deleted asset of the same name and SHA-256 with a Beleg (even a deleted one) skips the file, an unassigned one gets the new Beleg ([ADR 0005](adr/0005-content-hash-reimport-detection.md)).
+- **One invoice per file:** further invoices fail with `ErrMultipleInvoices`.
+- **Errors are logged once,** at a boundary: per file in `importer.processFile`, fatal ones by Cobra; lower layers wrap with `%w`.
+- **Exit codes:** `errImportFailures` (after the CSV log is written) maps to 2, every other error, Ctrl-C included, to 1.
+- **Cancellation:** Ctrl-C cancels the root context and rolls back the open transaction; after a hard kill a copied file may remain without an asset.
 
 ## BelegManager Data Model (as Used)
 
