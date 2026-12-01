@@ -33,16 +33,6 @@
       },
     },
     {
-      description: 'Go tools (go.mod "tool" directive) are listed as indirect but should get all updates',
-      matchManagers: [
-        'gomod',
-      ],
-      matchDepNames: [
-        'github.com/jstemmer/go-junit-report/v2',
-      ],
-      enabled: true,
-    },
-    {
       description: 'Group all GitHub Actions updates (versions and digests) into one PR',
       matchManagers: [
         'github-actions',
