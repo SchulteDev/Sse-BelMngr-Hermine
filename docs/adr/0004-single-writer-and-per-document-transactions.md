@@ -13,11 +13,12 @@ file behind.
 ## Decision
 
 - Analyze up to `--concurrency` files at a time (`errgroup.SetLimit`), but serialize all database
-  access (re-import lookups and transactions) with a one-slot semaphore that honors cancellation.
-- Import each analyzed document in its own transaction (`Begin`, create the Beleg, link categories,
-  `Commit`) with a deferred `Rollback` that is a no-op after `Commit`.
-- `belegmanager.Tx` records the files it copied into the data directory and removes them on
-  `Rollback`. All such writes go through an `os.Root` confined to the data directory.
+  access (re-import lookups, transactions, backups) with a one-slot semaphore in the
+  `belegmanager.Store` that honors cancellation.
+- Import each analyzed document in its own transaction, `Store.Import`: create the Beleg, link the
+  asset and the categories, commit; on any error roll back.
+- The transaction records the files it copied into the data directory and removes them on rollback.
+  All such writes go through an `os.Root` confined to the data directory.
 
 ## Consequences
 

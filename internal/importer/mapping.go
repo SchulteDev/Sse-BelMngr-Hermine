@@ -17,13 +17,25 @@ const (
 
 func belegData(d *docintel.Document) belegmanager.BelegData {
 	return belegmanager.BelegData{
-		Name:    invoiceName(d),
-		Number:  d.Content(docintel.FieldInvoiceID),
-		Date:    d.Fields[docintel.FieldInvoiceDate].ValueDate,
-		Amount:  d.InvoiceTotal(),
-		VAT:     d.VATRate(),
-		Comment: comment(d),
+		Name:       invoiceName(d),
+		Number:     d.Content(docintel.FieldInvoiceID),
+		Date:       d.Fields[docintel.FieldInvoiceDate].ValueDate,
+		Amount:     d.InvoiceTotal(),
+		VAT:        d.VATRate(),
+		Comment:    comment(d),
+		Categories: categories(d),
 	}
+}
+
+func categories(d *docintel.Document) []string {
+	var names []string
+	for _, field := range []string{docintel.FieldCustomerName, docintel.FieldVendorName} {
+		if name := d.ContentCommaSeparated(field); name != "" {
+			names = append(names, name)
+		}
+	}
+
+	return names
 }
 
 func comment(d *docintel.Document) string {

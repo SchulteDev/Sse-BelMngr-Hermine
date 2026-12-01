@@ -77,4 +77,6 @@ type BelegData struct {
 	// VAT is the rate in percent.
 	VAT     *float64
 	Comment string
+	// Categories are linked by name; missing ones are created.
+	Categories []string
 }

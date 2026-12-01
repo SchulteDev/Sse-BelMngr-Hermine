@@ -42,12 +42,10 @@ type Importer struct {
 	analyzer    Analyzer
 	store       *belegmanager.Store
 	concurrency int
-	// dbSem serializes the database access (lookups and transactions): SQLite has a single writer.
-	dbSem chan struct{}
 }
 
 func New(analyzer Analyzer, store *belegmanager.Store, concurrency int) *Importer {
-	return &Importer{analyzer: analyzer, store: store, concurrency: max(concurrency, 1), dbSem: make(chan struct{}, 1)}
+	return &Importer{analyzer: analyzer, store: store, concurrency: max(concurrency, 1)}
 }
 
 // Run returns the results in the order of files.
@@ -79,7 +77,7 @@ func (im *Importer) processFile(ctx context.Context, rawFilePath string) []Resul
 	ctx = logctx.With(ctx, fileLogger)
 	fileLogger.DebugContext(ctx, "Processing file")
 
-	importedBeleg, unassigned, findErr := im.findImported(ctx, filePath)
+	importedBeleg, findErr := im.store.FindImported(ctx, filePath)
 	if findErr != nil {
 		fileLogger.WarnContext(ctx, "Failed to check whether the file is already imported", slog.Any("error", findErr))
 		return []Result{{File: filePath, Err: findErr}}
@@ -111,7 +109,7 @@ func (im *Importer) processFile(ctx context.Context, rawFilePath string) []Resul
 		if invoiceAttempted && document.IsInvoice() {
 			result.Err = ErrMultipleInvoices
 		} else {
-			result.Beleg, result.Err = im.importDocument(logctx.With(ctx, docLogger), filePath, &document, unassigned)
+			result.Beleg, result.Err = im.importDocument(logctx.With(ctx, docLogger), filePath, &document)
 		}
 		invoiceAttempted = invoiceAttempted || document.IsInvoice()
 		if result.Err != nil {
@@ -126,75 +124,10 @@ func (im *Importer) processFile(ctx context.Context, rawFilePath string) []Resul
 	return results
 }
 
-func (im *Importer) findImported(ctx context.Context, filePath string) (*belegmanager.Beleg, *belegmanager.Asset, error) {
-	if err := im.acquireDatabase(ctx); err != nil {
-		return nil, nil, err
-	}
-	defer im.releaseDatabase()
-
-	return im.store.FindImported(ctx, filePath)
-}
-
-func (im *Importer) acquireDatabase(ctx context.Context) error {
-	select {
-	case im.dbSem <- struct{}{}:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("waiting for the database: %w", context.Cause(ctx))
-	}
-}
-
-func (im *Importer) releaseDatabase() {
-	<-im.dbSem
-}
-
-func (im *Importer) importDocument(ctx context.Context, filePath string, document *docintel.Document, unassigned *belegmanager.Asset) (_ *belegmanager.Beleg, err error) {
+func (im *Importer) importDocument(ctx context.Context, filePath string, document *docintel.Document) (*belegmanager.Beleg, error) {
 	if !document.IsInvoice() {
 		return nil, fmt.Errorf("%w, but %q", ErrNotAnInvoice, document.DocType)
 	}
 
-	if err := im.acquireDatabase(ctx); err != nil {
-		return nil, err
-	}
-	defer im.releaseDatabase()
-
-	tx, err := im.store.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	// Rollback is a no-op after a successful Commit.
-	defer func() { err = errors.Join(err, tx.Rollback()) }()
-
-	beleg, err := importInTx(ctx, tx, filePath, document, unassigned)
-	if err != nil {
-		return nil, err
-	}
-	logctx.From(ctx).DebugContext(ctx, "Transaction committed")
-
-	return beleg, nil
-}
-
-func importInTx(ctx context.Context, tx *belegmanager.Tx, filePath string, document *docintel.Document, unassigned *belegmanager.Asset) (*belegmanager.Beleg, error) {
-	beleg, err := tx.CreateBeleg(ctx, filePath, belegData(document), unassigned)
-	if err != nil {
-		return nil, err
-	}
-	categories := []struct{ label, field string }{
-		{"customer", docintel.FieldCustomerName},
-		{"vendor", docintel.FieldVendorName},
-	}
-	for _, category := range categories {
-		categoryName := document.ContentCommaSeparated(category.field)
-		if categoryName == "" {
-			continue
-		}
-		if err := tx.LinkCategory(ctx, categoryName, beleg); err != nil {
-			return nil, fmt.Errorf("failed to link %s category: %w", category.label, err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-
-	return beleg, nil
+	return im.store.Import(ctx, filePath, belegData(document))
 }

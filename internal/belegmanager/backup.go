@@ -18,6 +18,11 @@ const backupInfix = "-schultedevbackup-"
 
 // Backup relies on `VACUUM INTO` refusing to overwrite an existing backup.
 func (s *Store) Backup(ctx context.Context, at time.Time) (string, error) {
+	if err := s.lockDB(ctx); err != nil {
+		return "", err
+	}
+	defer s.unlockDB()
+
 	fpWithoutFileEnding := strings.TrimSuffix(s.dbPath, DatabaseFileExtension)
 	backupPath := fpWithoutFileEnding + backupInfix + at.Format(RunTimestampLayout) + DatabaseFileExtension
 
@@ -38,6 +43,10 @@ func (s *Store) PruneBackups(ctx context.Context, keep int) error {
 	if keep <= 0 {
 		return nil
 	}
+	if err := s.lockDB(ctx); err != nil {
+		return err
+	}
+	defer s.unlockDB()
 
 	backups, listErr := listBackups(s.dbPath)
 	if listErr != nil {

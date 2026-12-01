@@ -24,12 +24,13 @@ const (
 
 func testBelegData() BelegData {
 	return BelegData{
-		Name:    testBelegName,
-		Number:  "654123",
-		Date:    new(testInvoiceDate),
-		Amount:  new(118368.0),
-		VAT:     new(20.0),
-		Comment: testBelegComment,
+		Name:       testBelegName,
+		Number:     "654123",
+		Date:       new(testInvoiceDate),
+		Amount:     new(118368.0),
+		VAT:        new(20.0),
+		Comment:    testBelegComment,
+		Categories: []string{testVendorMicrosoft, testVendorContoso},
 	}
 }
 
@@ -39,94 +40,71 @@ func writeFileToImport(t *testing.T, content string) string {
 	return bmtest.WriteFile(t, t.TempDir(), testFileName, content)
 }
 
-// importInTx imports like the importer: linked to FindImported's unassigned asset, with both categories, in one Tx.
-func importInTx(t *testing.T, store *Store, filePath string, data BelegData) (*Beleg, error) {
-	t.Helper()
-
-	_, unassigned, findErr := store.FindImported(t.Context(), filePath)
-	require.NoError(t, findErr)
-	tx, beginErr := store.Begin(t.Context())
-	require.NoError(t, beginErr)
-	defer func() { assert.NoError(t, tx.Rollback()) }()
-
-	beleg, err := tx.CreateBeleg(t.Context(), filePath, data, unassigned)
-	if err != nil {
-		return nil, err
-	}
-	if err := tx.LinkCategory(t.Context(), testVendorMicrosoft, beleg); err != nil {
-		return nil, err
-	}
-	if err := tx.LinkCategory(t.Context(), testVendorContoso, beleg); err != nil {
-		return nil, err
-	}
-
-	return beleg, tx.Commit()
-}
-
-func TestTx_CreateBeleg(t *testing.T) {
+func TestStore_Import(t *testing.T) {
 	dataDir := t.TempDir()
 	bmtest.CopyEmptyDatabase(t, dataDir)
 	store := openStore(t, dataDir)
 	filePath := writeFileToImport(t, "invoice content")
 
-	importedBeleg, importErr := importInTx(t, store, filePath, testBelegData())
+	importedBeleg, importErr := store.Import(t.Context(), filePath, testBelegData())
 
 	require.NoError(t, importErr)
 	assertBelegCreated(t, store, importedBeleg, filePath)
 }
 
-func TestTx_sameNameAndSizeButDifferentContentCreatesNewBeleg(t *testing.T) {
+func TestStore_Import_sameNameAndSizeButDifferentContentCreatesNewBeleg(t *testing.T) {
 	dataDir := t.TempDir()
 	bmtest.CopyEmptyDatabase(t, dataDir)
 	store := openStore(t, dataDir)
 	store.now = func() time.Time { return time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC) }
 
-	firstBeleg, firstErr := importInTx(t, store, writeFileToImport(t, "first invoice"), testBelegData())
+	firstBeleg, firstErr := store.Import(t.Context(), writeFileToImport(t, "first invoice"), testBelegData())
 	require.NoError(t, firstErr)
+	categories := bmtest.DumpBmDocTables(t, store.db)["BmDoc_Kategorie"]
 	// Same name and size, different content.
-	secondBeleg, secondErr := importInTx(t, store, writeFileToImport(t, "other invoice"), testBelegData())
+	secondBeleg, secondErr := store.Import(t.Context(), writeFileToImport(t, "other invoice"), testBelegData())
 	require.NoError(t, secondErr)
 
 	assert.NotEqual(t, firstBeleg.ID, secondBeleg.ID)
+	assert.Equal(t, categories, bmtest.DumpBmDocTables(t, store.db)["BmDoc_Kategorie"], "the categories are reused")
+	assert.Len(t, linksToBeleg(t, store, secondBeleg), 3, "linked to its asset and both categories")
 	copies, globErr := filepath.Glob(filepath.Join(dataDir, "Azure DI example english invoice_20261201*.png"))
 	require.NoError(t, globErr)
 	assert.Len(t, copies, 1, "the second file must be copied with a time suffix")
 }
 
-// TestTx_rollbackOnError fails at the vendor's category, whose name exists twice, after all other inserts.
-func TestTx_rollbackOnError(t *testing.T) {
-	dataDir := t.TempDir()
-	bmtest.CopyEmptyDatabase(t, dataDir)
-	store := openStore(t, dataDir)
-	filePath := writeFileToImport(t, "invoice content")
-
-	for range 2 {
-		_, insertErr := store.db.ExecContext(t.Context(), insertBmDocCategoryQuery, newBmDocUUID(), testVendorContoso, 1, 0, testInvoiceDate, testInvoiceDate, 1, 1, 0)
-		require.NoError(t, insertErr)
+// TestStore_Import_rollbackOnError fails at the last category, after all other inserts.
+func TestStore_Import_rollbackOnError(t *testing.T) {
+	tests := []struct {
+		name          string
+		deleteStates  []int
+		wantErrSuffix string
+	}{
+		{name: "category exists twice", deleteStates: []int{0, 0}, wantErrSuffix: "exists more than once, check in BelegManager"},
+		{name: "category deleted", deleteStates: []int{1}, wantErrSuffix: "is deleted, check in BelegManager"},
 	}
-	tablesBefore := bmtest.DumpBmDocTables(t, store.db)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dataDir := t.TempDir()
+			bmtest.CopyEmptyDatabase(t, dataDir)
+			store := openStore(t, dataDir)
+			filePath := writeFileToImport(t, "invoice content")
+			for _, deleteState := range tt.deleteStates {
+				_, insertErr := store.db.ExecContext(t.Context(), insertBmDocCategoryQuery,
+					newBmDocUUID(), testVendorContoso, 1, deleteState, testInvoiceDate, testInvoiceDate, 1, 1, 0)
+				require.NoError(t, insertErr)
+			}
+			tablesBefore := bmtest.DumpBmDocTables(t, store.db)
 
-	beleg, importErr := importInTx(t, store, filePath, testBelegData())
+			beleg, importErr := store.Import(t.Context(), filePath, testBelegData())
 
-	require.ErrorContains(t, importErr, "exists more than once")
-	assert.Nil(t, beleg)
-	assert.Equal(t, tablesBefore, bmtest.DumpBmDocTables(t, store.db), "transaction must be rolled back")
-	assert.NoFileExists(t, filepath.Join(dataDir, testFileName), "copied file must be removed again")
-}
-
-func TestTx_rollbackAfterCommitKeepsFile(t *testing.T) {
-	dataDir := t.TempDir()
-	bmtest.CopyEmptyDatabase(t, dataDir)
-	store := openStore(t, dataDir)
-
-	tx, beginErr := store.Begin(t.Context())
-	require.NoError(t, beginErr)
-	_, createErr := tx.CreateBeleg(t.Context(), writeFileToImport(t, "invoice content"), testBelegData(), nil)
-	require.NoError(t, createErr)
-	require.NoError(t, tx.Commit())
-
-	require.NoError(t, tx.Rollback())
-	assert.FileExists(t, filepath.Join(dataDir, testFileName))
+			require.ErrorContains(t, importErr, `failed to link category "CONTOSO"`)
+			require.ErrorContains(t, importErr, tt.wantErrSuffix)
+			assert.Nil(t, beleg)
+			assert.Equal(t, tablesBefore, bmtest.DumpBmDocTables(t, store.db), "transaction must be rolled back")
+			assert.Equal(t, []string{DatabaseFileName}, bmtest.DataDirFiles(t, dataDir), "copied file must be removed again")
+		})
+	}
 }
 
 func assertBelegCreated(t *testing.T, store *Store, importedBeleg *Beleg, pathOfFileToImport string) {
@@ -218,18 +196,25 @@ func Test_hashFile(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
-func TestTx_reimportOfUnassignedAssetCreatesBelegForIt(t *testing.T) {
+func TestStore_Import_linksTheOldestUnassignedAsset(t *testing.T) {
 	dataDir := t.TempDir()
 	bmtest.CopyEmptyDatabase(t, dataDir)
 	store := openStore(t, dataDir)
-	assetUUID := insertUnassignedAsset(t, store, testFileName)
+	olderUUID := insertUnassignedAsset(t, store, testFileName)
+	newerUUID := insertUnassignedAsset(t, store, "newer-copy.pdf")
+	filePath := writeFileToImport(t, "invoice content")
+	found, findErr := store.FindImported(t.Context(), filePath)
+	require.NoError(t, findErr)
+	require.Nil(t, found, "an unassigned asset still needs an analysis to get a Beleg")
 
-	beleg, importErr := importInTx(t, store, writeFileToImport(t, "invoice content"), testBelegData())
+	beleg, importErr := store.Import(t.Context(), filePath, testBelegData())
 
 	require.NoError(t, importErr)
-	assert.Contains(t, sourceUUIDs(linksToBeleg(t, store, beleg)), assetUUID)
-	assert.Len(t, bmtest.DumpBmDocTables(t, store.db)["BmDoc_Asset"], 1)
-	assert.ElementsMatch(t, []string{DatabaseFileName, testFileName}, bmtest.DataDirFiles(t, dataDir))
+	sources := sourceUUIDs(linksToBeleg(t, store, beleg))
+	assert.Contains(t, sources, olderUUID)
+	assert.NotContains(t, sources, newerUUID)
+	assert.Len(t, bmtest.DumpBmDocTables(t, store.db)["BmDoc_Asset"], 2, "no new asset")
+	assert.ElementsMatch(t, []string{DatabaseFileName, testFileName, "newer-copy.pdf"}, bmtest.DataDirFiles(t, dataDir))
 }
 
 // insertUnassignedAsset mimics a document that BelegManager holds without a Beleg yet.
@@ -265,28 +250,26 @@ func TestStore_FindImported(t *testing.T) {
 	setUp := func(t *testing.T) (*Store, *Beleg) {
 		t.Helper()
 		store := newStore(t)
-		beleg, importErr := importInTx(t, store, writeFileToImport(t, "invoice content"), testBelegData())
+		beleg, importErr := store.Import(t.Context(), writeFileToImport(t, "invoice content"), testBelegData())
 		require.NoError(t, importErr)
 
 		return store, beleg
 	}
 	notFound := func(t *testing.T, store *Store, content string) {
 		t.Helper()
-		found, unassigned, err := store.FindImported(t.Context(), writeFileToImport(t, content))
+		found, err := store.FindImported(t.Context(), writeFileToImport(t, content))
 		require.NoError(t, err)
 		assert.Nil(t, found)
-		assert.Nil(t, unassigned)
 	}
 
 	t.Run("imported unchanged", func(t *testing.T) {
 		store, importedBeleg := setUp(t)
 
 		// The same content in a file of the same name elsewhere counts as the same file.
-		found, unassigned, err := store.FindImported(t.Context(), writeFileToImport(t, "invoice content"))
+		found, err := store.FindImported(t.Context(), writeFileToImport(t, "invoice content"))
 
 		require.NoError(t, err)
 		assert.Equal(t, importedBeleg, found)
-		assert.Nil(t, unassigned)
 	})
 
 	t.Run("Beleg deleted in BelegManager", func(t *testing.T) {
@@ -294,7 +277,7 @@ func TestStore_FindImported(t *testing.T) {
 		_, execErr := store.db.ExecContext(t.Context(), "UPDATE BmDoc_Beleg SET deleteState = 1")
 		require.NoError(t, execErr)
 
-		found, _, err := store.FindImported(t.Context(), writeFileToImport(t, "invoice content"))
+		found, err := store.FindImported(t.Context(), writeFileToImport(t, "invoice content"))
 
 		require.NoError(t, err)
 		require.NotNil(t, found, "a deleted Beleg must not be created again")
@@ -306,10 +289,10 @@ func TestStore_FindImported(t *testing.T) {
 		store, _ := setUp(t)
 		// Same name, different content: stored with a time suffix and found by its internalPath.
 		otherFile := writeFileToImport(t, "other invoice")
-		otherBeleg, importErr := importInTx(t, store, otherFile, testBelegData())
+		otherBeleg, importErr := store.Import(t.Context(), otherFile, testBelegData())
 		require.NoError(t, importErr)
 
-		found, _, err := store.FindImported(t.Context(), otherFile)
+		found, err := store.FindImported(t.Context(), otherFile)
 
 		require.NoError(t, err)
 		require.NotNil(t, found)
@@ -341,31 +324,17 @@ func TestStore_FindImported(t *testing.T) {
 		notFound(t, store, "invoice content")
 	})
 
-	t.Run("assets without Beleg", func(t *testing.T) {
-		store := newStore(t)
-		olderUUID := insertUnassignedAsset(t, store, testFileName)
-		insertUnassignedAsset(t, store, "newer-copy.pdf")
-
-		found, unassigned, err := store.FindImported(t.Context(), writeFileToImport(t, "invoice content"))
-
-		require.NoError(t, err)
-		assert.Nil(t, found, "an unassigned asset still needs an analysis to get a Beleg")
-		require.NotNil(t, unassigned)
-		assert.Equal(t, olderUUID, unassigned.UUID, "the oldest one")
-	})
-
 	t.Run("older asset unassigned, newer asset linked", func(t *testing.T) {
 		store, importedBeleg := setUp(t)
 		newerUUID := insertUnassignedAsset(t, store, "newer-copy.pdf")
 		_, linkErr := store.db.ExecContext(t.Context(), "UPDATE BmDoc_LinkTable SET sourceUuid = ? WHERE targetUuid = ? AND sourceUuid IN (SELECT uuid FROM BmDoc_Asset)", newerUUID, importedBeleg.UUID)
 		require.NoError(t, linkErr)
 
-		found, unassigned, err := store.FindImported(t.Context(), writeFileToImport(t, "invoice content"))
+		found, err := store.FindImported(t.Context(), writeFileToImport(t, "invoice content"))
 
 		require.NoError(t, err)
 		require.NotNil(t, found, "the Beleg of any asset with the same content counts")
 		assert.Equal(t, importedBeleg.ID, found.ID)
-		assert.Nil(t, unassigned)
 	})
 
 	t.Run("linked Beleg missing", func(t *testing.T) {
@@ -374,14 +343,14 @@ func TestStore_FindImported(t *testing.T) {
 		require.NoError(t, execErr)
 		filePath := writeFileToImport(t, "invoice content")
 
-		found, unassigned, err := store.FindImported(t.Context(), filePath)
+		found, err := store.FindImported(t.Context(), filePath)
 
 		require.NoError(t, err, "a dangling link must not fail the file on every run")
 		assert.Nil(t, found)
-		require.NotNil(t, unassigned)
-		reimported, importErr := importInTx(t, store, filePath, testBelegData())
+		reimported, importErr := store.Import(t.Context(), filePath, testBelegData())
 		require.NoError(t, importErr)
-		found, _, err = store.FindImported(t.Context(), filePath)
+		assert.Len(t, bmtest.DumpBmDocTables(t, store.db)["BmDoc_Asset"], 2, "the asset with the dangling link is not reused")
+		found, err = store.FindImported(t.Context(), filePath)
 		require.NoError(t, err)
 		require.NotNil(t, found)
 		assert.Equal(t, reimported.ID, found.ID, "imported again, then skipped")
@@ -390,7 +359,7 @@ func TestStore_FindImported(t *testing.T) {
 	t.Run("file to import missing", func(t *testing.T) {
 		store, _ := setUp(t)
 
-		_, _, err := store.FindImported(t.Context(), filepath.Join(t.TempDir(), testFileName))
+		_, err := store.FindImported(t.Context(), filepath.Join(t.TempDir(), testFileName))
 
 		require.ErrorIs(t, err, os.ErrNotExist)
 		require.ErrorContains(t, err, "failed to hash file to import")
@@ -406,30 +375,31 @@ func linksToBeleg(t *testing.T, store *Store, beleg *Beleg) []Link {
 	return links
 }
 
-// TestTx_CreateBeleg_assetLinkedSinceLookup: two identical files find the same unassigned asset before either is imported.
-func TestTx_CreateBeleg_assetLinkedSinceLookup(t *testing.T) {
+// TestStore_Import_identicalFilesInOneRun: both files are looked up before either is imported.
+func TestStore_Import_identicalFilesInOneRun(t *testing.T) {
 	dataDir := t.TempDir()
 	bmtest.CopyEmptyDatabase(t, dataDir)
 	store := openStore(t, dataDir)
+	store.now = func() time.Time { return time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC) }
 	unassignedUUID := insertUnassignedAsset(t, store, testFileName)
-	firstFile := writeFileToImport(t, "invoice content")
-	_, unassigned, findErr := store.FindImported(t.Context(), firstFile)
-	require.NoError(t, findErr)
-	require.NotNil(t, unassigned)
-
-	files := []string{firstFile, writeFileToImport(t, "invoice content")}
-	sources := make([]string, 0, len(files))
+	files := []string{writeFileToImport(t, "invoice content"), writeFileToImport(t, "invoice content")}
 	for _, filePath := range files {
-		tx, beginErr := store.Begin(t.Context())
-		require.NoError(t, beginErr)
-		beleg, createErr := tx.CreateBeleg(t.Context(), filePath, testBelegData(), unassigned)
-		require.NoError(t, createErr)
-		require.NoError(t, tx.Commit())
-		links := linksToBeleg(t, store, beleg)
-		require.Len(t, links, 1)
-		sources = append(sources, links[0].SourceUUID)
+		found, findErr := store.FindImported(t.Context(), filePath)
+		require.NoError(t, findErr)
+		require.Nil(t, found)
 	}
 
-	assert.Equal(t, unassignedUUID, sources[0])
-	assert.NotEqual(t, unassignedUUID, sources[1], "the second file gets its own asset")
+	sources := make([]string, 0, len(files))
+	for _, filePath := range files {
+		beleg, importErr := store.Import(t.Context(), filePath, testBelegData())
+		require.NoError(t, importErr)
+		sources = append(sources, sourceUUIDs(linksToBeleg(t, store, beleg))...)
+	}
+
+	assert.Contains(t, sources, unassignedUUID)
+	assets := bmtest.DumpBmDocTables(t, store.db)["BmDoc_Asset"]
+	require.Len(t, assets, 2, "the second file gets its own asset")
+	assert.Contains(t, sources, assets[1]["uuid"])
+	assert.ElementsMatch(t, []string{DatabaseFileName, testFileName, "Azure DI example english invoice_20261201093000.png"},
+		bmtest.DataDirFiles(t, dataDir))
 }

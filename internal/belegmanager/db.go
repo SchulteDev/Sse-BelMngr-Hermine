@@ -40,6 +40,7 @@ var (
 	ErrMissingTables        = errors.New("BelegManager database tables missing")
 )
 
+// Store is safe for concurrent use; it serializes its database access.
 type Store struct {
 	db *sqlx.DB
 	// root confines the writes of copied files and the removal of backups to the data directory.
@@ -48,6 +49,10 @@ type Store struct {
 	dbPath  string
 	// now is a field so that tests can replace the clock.
 	now func() time.Time
+	// dbLock is a one-slot semaphore: SQLite has a single writer.
+	dbLock chan struct{}
+	// wrapQueryer lets tests inject database failures; nil in production.
+	wrapQueryer func(queryer) queryer
 }
 
 // Open fails unless the database has the supported schema version and tables.
@@ -74,7 +79,7 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		return nil, errors.Join(fmt.Errorf("failed to open BelegManager data directory: %w", rootErr), db.Close())
 	}
 
-	return &Store{db: db, root: root, dataDir: dataDir, dbPath: dbPath, now: time.Now}, nil
+	return &Store{db: db, root: root, dataDir: dataDir, dbPath: dbPath, now: time.Now, dbLock: make(chan struct{}, 1)}, nil
 }
 
 func (s *Store) Close() error {

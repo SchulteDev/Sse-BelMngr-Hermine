@@ -198,7 +198,7 @@ func TestImporter_Run_rollsBackOnError(t *testing.T) {
 		Run(t.Context(), []string{writeInputFile(t, testFile, "invoice")})
 
 	require.Len(t, results, 1)
-	require.ErrorContains(t, results[0].Err, "failed to link vendor category")
+	require.ErrorContains(t, results[0].Err, `failed to link category "Vendor"`)
 	require.ErrorContains(t, results[0].Err, "is deleted")
 	assert.Nil(t, results[0].Beleg)
 	assert.NotNil(t, results[0].Document, "the analyzed document is kept for the import log")
@@ -382,42 +382,6 @@ func TestImporter_Run_fileRemovedDuringAnalysis(t *testing.T) {
 	db := openDatabase(t, store)
 	assert.Zero(t, countRows(t, db, "BmDoc_Asset"))
 	assert.Zero(t, countRows(t, db, "BmDoc_Beleg"))
-}
-
-func TestImporter_Run_importWaitsForTheDatabase(t *testing.T) {
-	store := openBelegManagerStore(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	var im *Importer
-	analyzer := analyzerFunc(func(context.Context, string) (*docintel.AnalyzeResult, error) {
-		im.dbSem <- struct{}{} // another file holds the database
-		cancel()
-		return invoiceResult(docintel.DocTypeInvoice), nil
-	})
-	im = New(analyzer, store, 1)
-
-	results := im.Run(ctx, []string{writeInputFile(t, testFile, "invoice")})
-
-	require.Len(t, results, 1)
-	require.ErrorIs(t, results[0].Err, context.Canceled)
-	require.ErrorContains(t, results[0].Err, "waiting for the database")
-	assert.NotNil(t, results[0].Document)
-	assert.Zero(t, countRows(t, openDatabase(t, store), "BmDoc_Beleg"))
-}
-
-func TestImporter_Run_lookupWaitsForTheDatabase(t *testing.T) {
-	store := openBelegManagerStore(t)
-	var analyzeCalls atomic.Int32
-	im := New(countingAnalyzer(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), &analyzeCalls), store, 1)
-	im.dbSem <- struct{}{} // another file holds the database
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-
-	results := im.Run(ctx, []string{writeInputFile(t, testFile, "invoice")})
-
-	require.Len(t, results, 1)
-	require.ErrorIs(t, results[0].Err, context.Canceled)
-	require.ErrorContains(t, results[0].Err, "waiting for the database")
-	assert.Zero(t, analyzeCalls.Load())
 }
 
 func TestImporter_Run_boundedConcurrency(t *testing.T) {

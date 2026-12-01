@@ -125,7 +125,7 @@ func TestStore_PruneBackups(t *testing.T) {
 	root, rootErr := os.OpenRoot(dataDir)
 	require.NoError(t, rootErr)
 	t.Cleanup(func() { assert.NoError(t, root.Close()) })
-	store := &Store{root: root, dataDir: dataDir, dbPath: filepath.Join(dataDir, DatabaseFileName), now: time.Now}
+	store := &Store{root: root, dataDir: dataDir, dbPath: filepath.Join(dataDir, DatabaseFileName), now: time.Now, dbLock: make(chan struct{}, 1)}
 	unrelatedFiles := []string{
 		DatabaseFileName,
 		"BelegManager-schultedevbackup-notatimestamp.db4",

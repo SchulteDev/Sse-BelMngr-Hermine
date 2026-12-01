@@ -248,3 +248,37 @@ func Test_truncateRunes(t *testing.T) {
 		})
 	}
 }
+
+func Test_belegData_categories(t *testing.T) {
+	tests := []struct {
+		name           string
+		documentFields map[string]docintel.Field
+		want           []string
+	}{
+		{
+			name: "customer, then vendor, comma separated",
+			documentFields: map[string]docintel.Field{
+				docintel.FieldVendorName:   {Content: "Vendor\nRoad 2"},
+				docintel.FieldCustomerName: {Content: "Customer\nStreet 1\n"},
+			},
+			want: []string{"Customer, Street 1", "Vendor, Road 2"},
+		},
+		{
+			name: "empty customer skipped",
+			documentFields: map[string]docintel.Field{
+				docintel.FieldVendorName:   {Content: "Vendor"},
+				docintel.FieldCustomerName: {Content: "\n"},
+			},
+			want: []string{"Vendor"},
+		},
+		{
+			name:           "none",
+			documentFields: map[string]docintel.Field{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, belegData(&docintel.Document{Fields: tt.documentFields}).Categories)
+		})
+	}
+}
