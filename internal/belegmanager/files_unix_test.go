@@ -13,20 +13,24 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func Test_copyFileIntoRoot_keepsPermissionsDespiteUmask(t *testing.T) {
+func Test_copyFileIntoRoot_fixedModeRegardlessOfSource(t *testing.T) {
 	previousUmask := syscall.Umask(0o022)
 	t.Cleanup(func() { syscall.Umask(previousUmask) })
-	fileToCopy := filepath.Join(t.TempDir(), "shared.pdf")
-	require.NoError(t, os.WriteFile(fileToCopy, []byte("content"), 0o600))
-	require.NoError(t, os.Chmod(fileToCopy, 0o666))
-	targetDirectory := t.TempDir()
+	for _, sourceMode := range []os.FileMode{0o444, 0o666} {
+		t.Run(sourceMode.String(), func(t *testing.T) {
+			fileToCopy := filepath.Join(t.TempDir(), "invoice.pdf")
+			require.NoError(t, os.WriteFile(fileToCopy, []byte("content"), 0o600))
+			require.NoError(t, os.Chmod(fileToCopy, sourceMode))
+			targetDirectory := t.TempDir()
 
-	copiedFileName, copyErr := copyFileIntoRoot(t.Context(), fileToCopy, openRoot(t, targetDirectory), time.Now())
+			copiedFileName, copyErr := copyFileIntoRoot(t.Context(), fileToCopy, openRoot(t, targetDirectory), time.Now())
 
-	require.NoError(t, copyErr)
-	info, statErr := os.Stat(filepath.Join(targetDirectory, copiedFileName))
-	require.NoError(t, statErr)
-	assert.Equal(t, os.FileMode(0o666), info.Mode().Perm())
+			require.NoError(t, copyErr)
+			info, statErr := os.Stat(filepath.Join(targetDirectory, copiedFileName))
+			require.NoError(t, statErr)
+			assert.Equal(t, os.FileMode(copyFileMode), info.Mode().Perm())
+		})
+	}
 }
 
 func Test_copyFileIntoRoot_unreadableSourceLeavesNoCopy(t *testing.T) {

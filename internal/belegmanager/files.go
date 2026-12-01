@@ -14,8 +14,13 @@ import (
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
-// maxCopyNames bounds the names copyFileIntoRoot tries for one file.
-const maxCopyNames = 100
+const (
+	// maxCopyNames bounds the names copyFileIntoRoot tries for one file.
+	maxCopyNames = 100
+	// copyFileMode is the mode of the copies, independent of the source: a read-only source (attribute on
+	// Windows) must not make the copy undeletable for a rollback or BelegManager.
+	copyFileMode = 0o600
+)
 
 // copyFileIntoRoot copies filePath into the directory root and returns the name of the copy. If a file with
 // the same name already exists there, the timestamp now is appended to the name of the copy, and if that is
@@ -53,7 +58,7 @@ func copyName(baseName string, now time.Time, attempt int) string {
 	return baseName[:len(baseName)-len(ext)] + suffix + ext
 }
 
-// copyFileToRoot copies filePath to name within root with the same permissions. It returns an error matching
+// copyFileToRoot copies filePath to name within root, with copyFileMode. It returns an error matching
 // os.ErrExist if name already exists; a partially written copy is removed again.
 func copyFileToRoot(filePath string, root *os.Root, name string) (err error) {
 	sourceFile, err := os.Open(filePath)
@@ -62,12 +67,7 @@ func copyFileToRoot(filePath string, root *os.Root, name string) (err error) {
 	}
 	defer func() { err = errors.Join(err, sourceFile.Close()) }()
 
-	sourceInfo, err := sourceFile.Stat()
-	if err != nil {
-		return err
-	}
-
-	destinationFile, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, sourceInfo.Mode().Perm())
+	destinationFile, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, copyFileMode)
 	if err != nil {
 		return err
 	}
@@ -82,6 +82,5 @@ func copyFileToRoot(filePath string, root *os.Root, name string) (err error) {
 		return err
 	}
 
-	// Chmod applies the permissions without the umask that OpenFile is subject to.
-	return errors.Join(destinationFile.Chmod(sourceInfo.Mode()), destinationFile.Sync())
+	return destinationFile.Sync()
 }
