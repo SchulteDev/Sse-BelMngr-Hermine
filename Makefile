@@ -33,7 +33,7 @@ COVERPROFILE ?= coverage.out
 FUZZTIME ?= 10s
 
 .PHONY: help check quick fmt fmt-check lint vet test cover mutation vuln tidy-check fix-check \
-	deadcode cross fuzz policy-check hooks tools clean
+	deadcode cross fuzz policy-check sonar hooks tools clean
 
 help: ## List the targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
@@ -106,6 +106,9 @@ fuzz: ## Run every fuzz target for FUZZTIME (default 10s) as a smoke test
 policy-check: ## Repository rules: no personal paths, required CI jobs present
 	scripts/check-personal-paths.sh
 	scripts/check-workflow-contract.sh
+
+sonar: ## SonarQube Cloud findings for the current branch (BRANCH=main, PR=<number>); needs CI to have run
+	scripts/sonar-status.sh
 
 hooks: ## Use the repository's git hooks (.githooks)
 	git config core.hooksPath .githooks
