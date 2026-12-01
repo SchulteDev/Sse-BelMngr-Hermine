@@ -1,5 +1,9 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "env": {
+    "BELEG_MANAGER_DATA_DIRECTORY": "/nonexistent/hermine-claude-guard",
+    "FILES_TO_IMPORT_GLOB": "/nonexistent/hermine-claude-guard/*.pdf"
+  },
   "permissions": {
     "allow": [
       "Bash(go build *)",
@@ -23,13 +27,6 @@
       "Edit(~/Dokumente/BelegManager-Daten/**)",
       "Edit(CHANGELOG.md)"
     ]
-  },
-  "env": {
-    "BELEG_MANAGER_DATA_DIRECTORY": "/nonexistent/hermine-claude-guard",
-    "FILES_TO_IMPORT_GLOB": "/nonexistent/hermine-claude-guard/*.pdf"
-  },
-  "enabledPlugins": {
-    "gopls-lsp@claude-plugins-official": true
   },
   "hooks": {
     "SessionStart": [
@@ -104,5 +101,8 @@
         ]
       }
     ]
+  },
+  "enabledPlugins": {
+    "gopls-lsp@claude-plugins-official": true
   }
 }
