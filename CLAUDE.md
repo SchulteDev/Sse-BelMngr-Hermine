@@ -19,43 +19,54 @@ export PATH=$HOME/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.4.linux-amd64/bi
 
 ```bash
 go build ./...
-go test -race ./...                              # all tests
-go test -race -run 'Test_importIntoBelegManager' ./...   # single test
-golangci-lint run ./...                          # v2, config in .golangci.yml (default: all, see disables)
+go test -race ./...                                                   # all tests
+go test -race -run 'TestImporter_Run_belegManager' ./internal/importer   # single test
+go test -fuzz=FuzzParseVATRate ./internal/docintel                     # fuzz VAT parsing
+golangci-lint run ./...        # v2, config in .golangci.yml (default: all, see disables)
+golangci-lint fmt              # gofumpt + goimports (local prefix = module path)
 govulncheck ./...
-GOOS=windows go build ./...                      # Windows is the main target; keep it compiling
+GOOS=windows go build ./...    # Windows is the main target; keep it compiling
 ```
 
 Tools installed with a non-matching Go refuse this module ("built with go1.26"); install them with
 `GOTOOLCHAIN=go1.27.4 go install …`.
 
-`Test_enqueueAnalysisAndWaitForCompletion` calls real Azure and is skipped unless `DI_ENDPOINT` and
-`DI_KEY` are set (also read from `.env`).
+`TestClient_Analyze_live` (internal/docintel) calls real Azure and is skipped unless `DI_ENDPOINT`
+and `DI_KEY` are set in the environment (the test does not read `.env`).
 
 ## Architecture (big picture)
 
-Flow per run: resolve config (flag > env with `-`→`_` > `--config` file > default, via cobra+viper)
-→ glob input files → open + validate the BelegManager DB (schema version **22003** and six
-`BmDoc_*` tables, otherwise refuse) → back up the DB as
-`BelegManager-schultedevbackup-<yyyyMMddHHmmss>.db4` next to it → analyze files concurrently
-against Azure (submit, then poll the `Operation-Location` URL) → import each analyzed invoice in
-its own transaction, serialized (single writer) → write `_import-log-<timestamp>.csv` into the
-BelegManager data directory.
+Packages (details: `docs/ARCHITECTURE.md`, decisions: `docs/adr/`):
+- `main.go` – signal.NotifyContext (Ctrl-C cancels, rolls back), build info via `-ldflags -X`.
+- `internal/cli` – cobra+viper config (flag > env with `-`→`_` > `--config` file > default; `.env`
+  in cwd; `CONFIG` env ignored), default paths (Documents known folder / XDG), slog setup, run flow.
+- `internal/docintel` – raw REST client: submit, poll `Operation-Location`, retry 408/429/5xx with
+  backoff + `Retry-After`, per-document `--di-timeout`.
+- `internal/belegmanager` – `Store`: open + validate DB (schema **22003**, six `BmDoc_*` tables,
+  else refuse), `VACUUM INTO` backup `BelegManager-schultedevbackup-<yyyyMMddHHmmss>.db4`, opt-in
+  pruning (`--keep-backups`, default 0 = keep all). `Tx`: writes rows, removes copied files on rollback.
+- `internal/importer` – errgroup worker pool (`--concurrency`), single writer, one transaction per
+  document, invoice → Beleg mapping, `_import-log-<timestamp>.csv` in the data directory.
+- `internal/logctx` – slog logger in the context; errors are wrapped and logged once at the boundary.
 
 BelegManager data model as used here (we do not own this schema; match what the app writes):
-- `BmDoc_Asset` = the file (copied into the data directory, `internalPath` = file name),
+- `BmDoc_Asset` = the file (copied into the data directory, `internalPath` = stored file name),
   `BmDoc_Beleg` = the receipt, `BmDoc_Kategorie` = categories (vendor and customer names become
   categories), `BmDoc_LinkTable` = links `sourceUuid → targetUuid` (asset→beleg, category→beleg).
-- UUIDs are stored with braces: `{xxxxxxxx-…}`; timestamps as `2006-01-02T15:04:05.000Z`.
-- Re-import of a file whose name and size match an existing, non-deleted asset updates the linked
-  Beleg instead of creating a new one.
+- UUIDs are stored with braces: `{xxxxxxxx-…}`; timestamps as `2006-01-02T15:04:05.000Z` (local
+  time with literal `Z`, unconfirmed against BelegManager).
+- Re-import: a non-deleted asset with the file's name (by `name` or `internalPath`) and the same
+  SHA-256 content updates its linked Beleg (or gets a new Beleg if unassigned). Only the first
+  invoice of a multi-invoice file is imported.
 
 ## Rules
 
 - Never read from or write to a real BelegManager data directory (on the maintainer's machine:
-  `~/Dokumente/BelegManager-Daten`). Tests use `hermine/testdata/BelegManager_empty.db4`, which is
-  schema-identical; always work on a copy in `t.TempDir()`.
+  `~/Dokumente/BelegManager-Daten`); `.claude/settings.json` denies Read/Edit there. Tests use
+  `internal/belegmanager/testdata/BelegManager_empty.db4`, which is schema-identical; always work on
+  a copy in `t.TempDir()`. When running the binary, always pass an explicit temporary
+  `--beleg-manager-data-directory` (the default points at the real data).
 - Commits follow Conventional Commits; release-please derives versions and CHANGELOG.md from them
   (do not edit CHANGELOG.md by hand). Releases ship binaries via GoReleaser (`.goreleaser.yaml`).
 - GitHub Actions are pinned by commit SHA with a version comment; Renovate updates them.
-- `docs/modernization-audit-2026-12.md` holds the rated improvement backlog.
+- `docs/modernization-audit-2026-12.md` holds the rated improvement backlog and its status.

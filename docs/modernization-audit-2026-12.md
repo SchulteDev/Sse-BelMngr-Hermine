@@ -1,5 +1,43 @@
 # Modernization audit — December 2026
 
+## Status (2026-12-01)
+
+**Implemented** (main commits):
+
+| Items | Commits |
+|-------|---------|
+| A1–A9 (A9 default changed to keep all backups) | `7aa4702`, `9507a66` |
+| B1 package layout, B5 interfaces | `6180d2e`, `497c1a7` |
+| B2 context/Ctrl‑C, B3 no globals, C5 precedence test | `e79115b` |
+| B6 slog, B7 error idiom | `60b2a35` |
+| B8 streamed uploads, B9 `os.Root` | `9b3203c`, `1017d05` |
+| B10 modernizers, B11 hygiene | `3d92d1c`, `1083fc5`, `6180d2e` |
+| B12 content hash re-import detection (refined) | `b854f0e`, `960e25a` |
+| C1–C3 tests, C4 fuzzing | `7aa4702`, `497c1a7`, `3d92d1c`, `9844ba9` |
+| D1 GoReleaser, D2–D4 CI/govulncheck/pinning | `c8b1449`, `8b8de7a` |
+| D5 tool directive, `--version`; D6 Sonar from CI | `215d2b7`, `e21df2a`, `3923572` |
+| Formatters (gofumpt, goimports); `CONFIG` env ignored | `6a054b2`, `462abf5` |
+| E1–E3 README, ARCHITECTURE, ADRs, CONTRIBUTING, SECURITY, CLAUDE.md (instead of `AGENTS.md`) | this docs update |
+
+**Skipped:**
+
+- B13 (drop viper/godotenv), B14 (Azure SDK, see [ADR 0001](adr/0001-raw-rest-client-for-document-intelligence.md)),
+  B15 (ORM/sqlc): skipped as rated.
+- From review: timestamps are written in local time but labelled `Z`; left as is until
+  BelegManager's own format is confirmed on real data.
+- From review: a retried analyze `POST` whose first attempt reached Azure may be billed twice;
+  accepted.
+
+**Follow-ups:**
+
+- Confirm BelegManager's timestamp format (local vs. UTC) and fix if needed.
+- Cut the first release with binaries (next release-please release) and check its artifacts and
+  `gh attestation verify`.
+- Enable GitHub private vulnerability reporting (referenced by `SECURITY.md`).
+- Optional: detect a running BelegManager before writing (A6 remainder).
+
+---
+
 Scope: whole repository at `bd1223b` (≈2.4k LOC Go, 2 packages, 4 GitHub workflows).
 Rating = value for this project, ★★★★★ (do now) … ★ (skip). Effort: S < ½ day, M ≈ 1 day, L > 1 day.
 
