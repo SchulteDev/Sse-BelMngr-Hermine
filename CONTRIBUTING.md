@@ -51,7 +51,8 @@ test database in a temporary directory, never to real BelegManager data.
 ## Quality Gates
 
 - CI ([`ci.yml`](.github/workflows/ci.yml)) runs on pushes to `main`, pull requests and weekly. Its
-  jobs call the same `make` targets, plus mutation testing and the SonarQube Cloud analysis.
+  jobs call the same `make` targets, plus mutation testing, the SonarQube Cloud analysis and
+  `goreleaser check` (with the latest GoReleaser v2, not pinned).
 - Thresholds live in [`.testcoverage.yml`](.testcoverage.yml) and [`.gremlins.yaml`](.gremlins.yaml),
   lint rules in [`.golangci.yml`](.golangci.yml) (a `Sonar go:S…` comment names the SonarQube rule a
   setting mirrors). Thresholds only go up: write tests instead of lowering one or adding an
