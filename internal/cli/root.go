@@ -11,11 +11,14 @@ import (
 const shortCommandDescription = "Sse-BelMngr-Hermine analyzes local documents " +
 	"using Azure® AI and imports the data into the BelegManager of SteuerSparErklärung®"
 
-// BuildInfo describes the running binary.
+// BuildInfo describes the running binary, printed by --version.
 type BuildInfo struct {
+	// Version is the release version, e.g. 1.2.3.
 	Version string
-	Commit  string
-	Date    string
+	// Commit is the VCS revision the binary was built from.
+	Commit string
+	// Date is the build or commit date.
+	Date string
 }
 
 // runFunc runs the command with the resolved configuration.
@@ -36,13 +39,15 @@ func NewRootCommand(info BuildInfo) *cobra.Command {
 	return newRootCommand(info, runImport)
 }
 
-func newRootCommand(_ BuildInfo, run runFunc) *cobra.Command {
+func newRootCommand(info BuildInfo, run runFunc) *cobra.Command {
 	cfg := &Config{}
 	cmd := &cobra.Command{
 		Use:          "Sse-BelMngr-Hermine",
 		Short:        shortCommandDescription,
+		Version:      info.String(),
 		SilenceUsage: true,
 	}
+	cmd.SetVersionTemplate("{{.Name}} {{.Version}}\n")
 
 	documentsDir, err := userDocumentsDir()
 	if err != nil {

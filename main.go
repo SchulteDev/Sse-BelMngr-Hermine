@@ -1,3 +1,5 @@
+// Command Sse-BelMngr-Hermine analyzes local invoices with Azure AI Document Intelligence and imports them into
+// the BelegManager of SteuerSparErklärung.
 package main
 
 import (
@@ -8,6 +10,9 @@ import (
 
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/cli"
 )
+
+// Set by GoReleaser via -ldflags "-X main.version=… -X main.commit=… -X main.date=…".
+var version, commit, date = "dev", "", "" //nolint:gochecknoglobals // set via -ldflags -X
 
 func main() {
 	os.Exit(run())
@@ -20,5 +25,7 @@ func run() int {
 	defer stop()
 	context.AfterFunc(ctx, stop)
 
-	return cli.Execute(ctx, cli.BuildInfo{})
+	info := cli.BuildInfo{Version: version, Commit: commit, Date: date}.WithModuleBuildInfo()
+
+	return cli.Execute(ctx, info)
 }
