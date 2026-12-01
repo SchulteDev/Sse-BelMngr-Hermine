@@ -61,10 +61,10 @@ type Config struct {
 func registerFlags(flags *pflag.FlagSet, cfg *Config, documentsDir string) []string {
 	/*
 		   supportedFileTypes specifies the file types which can be imported
-			- belegManager supports jpg, tiff, bmp, png, gif, xpm, tif, pdf
-			- document intelligence supports jfif, pjp, jpg, pjepg, jepg, pdf, png, tif, tiff
+			- belegManager supports jpg (jpeg), tiff, bmp, png, gif, xpm, tif, pdf
+			- document intelligence supports jfif, pjp, jpg, pjpeg, jpeg, pdf, png, tif, tiff
 	*/
-	supportedFileTypes := []string{"jpg", "JPG", "pdf", "PDF", "png", "PNG", "tif", "TIF", "tiff", "TIFF"}
+	supportedFileTypes := []string{"jpg", "JPG", "jpeg", "JPEG", "pdf", "PDF", "png", "PNG", "tif", "TIF", "tiff", "TIFF"}
 	supportedFileTypesAsGlob := "*.{" + strings.Join(supportedFileTypes, ",") + "}"
 	filesToImportDefaultGlob := filepath.Join(documentsDir, defaultBelegManagerImportPath, "**", supportedFileTypesAsGlob)
 

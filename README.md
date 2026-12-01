@@ -107,7 +107,7 @@ directory on Linux and `~/Documents` on macOS; `--help` shows the resolved paths
 |-------------------------------------|--------------------------------|-------------------------------------------------|------------------------------------------------------------------------|
 | `--di-endpoint`                     | `DI_ENDPOINT`                  | *required*                                      | Azure AI Document Intelligence endpoint                                |
 | `--di-key`                          | `DI_KEY`                       | *required*                                      | Azure AI Document Intelligence key (prefer `DI_KEY`, see [SECURITY.md](SECURITY.md#security-notes-for-users)) |
-| `--files-to-import-glob` (`-f`)     | `FILES_TO_IMPORT_GLOB`         | `<Documents>/BelegManager-Import/**/*.{jpg,JPG,pdf,PDF,png,PNG,tif,TIF,tiff,TIFF}` | Files to import; `**` matches subdirectories, matching is case-sensitive |
+| `--files-to-import-glob` (`-f`)     | `FILES_TO_IMPORT_GLOB`         | `<Documents>/BelegManager-Import/**/*.{jpg,JPG,jpeg,JPEG,pdf,PDF,png,PNG,tif,TIF,tiff,TIFF}` | Files to import; `**` matches subdirectories, matching is case-sensitive |
 | `--beleg-manager-data-directory`    | `BELEG_MANAGER_DATA_DIRECTORY` | `<Documents>/BelegManager-Daten`                | Directory containing `BelegManager.db4`                                |
 | `--concurrency`                     | `CONCURRENCY`                  | `2`                                             | Maximum number of documents analyzed concurrently                      |
 | `--di-timeout`                      | `DI_TIMEOUT`                   | `5m`                                            | Maximum duration for analyzing one document, e.g. `90s`, `10m`         |

@@ -65,7 +65,7 @@ func TestConfig_precedence(t *testing.T) {
 		assert.Equal(t, "info", cfg.LogLevel)
 		documentsDir, docErr := userDocumentsDir()
 		require.NoError(t, docErr)
-		assert.Equal(t, filepath.Join(documentsDir, "BelegManager-Import", "**", "*.{jpg,JPG,pdf,PDF,png,PNG,tif,TIF,tiff,TIFF}"), cfg.FilesToImportGlob)
+		assert.Equal(t, filepath.Join(documentsDir, "BelegManager-Import", "**", "*.{jpg,JPG,jpeg,JPEG,pdf,PDF,png,PNG,tif,TIF,tiff,TIFF}"), cfg.FilesToImportGlob)
 	})
 
 	t.Run("environment over default", func(t *testing.T) {
