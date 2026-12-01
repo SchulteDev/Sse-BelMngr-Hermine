@@ -27,6 +27,28 @@ func TestOpen(t *testing.T) {
 	assert.Error(t, store.db.PingContext(t.Context()))
 }
 
+func TestOpen_pathWithURICharacters(t *testing.T) {
+	// SQLite reads the DSN as URI: unescaped, '#' would end the path and '%' start an escape.
+	dataDir := filepath.Join(t.TempDir(), "Belege #1 100%")
+	require.NoError(t, os.Mkdir(dataDir, 0o700))
+	bmtest.CopyEmptyDatabase(t, dataDir)
+
+	store := openStore(t, dataDir)
+	backupPath, backupErr := store.Backup(t.Context(), time.Date(2026, 12, 1, 9, 30, 15, 0, time.UTC))
+
+	require.NoError(t, backupErr)
+	assert.Equal(t, dataDir, filepath.Dir(backupPath))
+	assert.Equal(t, []string{"BelegManager-schultedevbackup-20261201093015.000.db4", DatabaseFileName}, bmtest.DataDirFiles(t, dataDir))
+	assert.Equal(t, []string{"Belege #1 100%"}, bmtest.DataDirFiles(t, filepath.Dir(dataDir)), "no database created elsewhere")
+}
+
+func Test_sqliteDSN(t *testing.T) {
+	dsn, err := sqliteDSN(filepath.Join(t.TempDir(), "a #b?c%d", DatabaseFileName))
+
+	require.NoError(t, err)
+	assert.Regexp(t, `^file:///.*/a%20%23b%3Fc%25d/BelegManager\.db4\?_pragma=busy_timeout%285000%29$`, dsn)
+}
+
 func TestOpen_missingFile(t *testing.T) {
 	dataDir := t.TempDir()
 

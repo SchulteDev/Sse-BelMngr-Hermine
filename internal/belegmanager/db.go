@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -92,7 +94,10 @@ func (s *Store) DataDir() string {
 }
 
 func openSQLiteDB(ctx context.Context, dbFilePath string) (*sqlx.DB, error) {
-	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(%d)", dbFilePath, sqliteBusyTimeoutMillis)
+	dsn, dsnErr := sqliteDSN(dbFilePath)
+	if dsnErr != nil {
+		return nil, fmt.Errorf("failed to open SQLite database %q: %w", dbFilePath, dsnErr)
+	}
 	sqliteDB, openErr := sqlx.Open("sqlite", dsn)
 	if openErr != nil {
 		return nil, fmt.Errorf("failed to open SQLite database %q: %w", dbFilePath, openErr)
@@ -103,6 +108,22 @@ func openSQLiteDB(ctx context.Context, dbFilePath string) (*sqlx.DB, error) {
 	logctx.From(ctx).DebugContext(ctx, "Opened SQLite database", slog.String("db_file", dbFilePath))
 
 	return sqliteDB, nil
+}
+
+// sqliteDSN returns the SQLite URI for the database file dbFilePath, with characters such as '#', '?' and '%'
+// in the path escaped. On Windows the URI path is /C:/..., which SQLite opens as C:/....
+func sqliteDSN(dbFilePath string) (string, error) {
+	absPath, err := filepath.Abs(dbFilePath)
+	if err != nil {
+		return "", err
+	}
+	dsn := url.URL{
+		Scheme:   "file",
+		Path:     "/" + strings.TrimPrefix(filepath.ToSlash(absPath), "/"),
+		RawQuery: url.Values{"_pragma": {fmt.Sprintf("busy_timeout(%d)", sqliteBusyTimeoutMillis)}}.Encode(),
+	}
+
+	return dsn.String(), nil
 }
 
 func checkSupportedDBVersion(ctx context.Context, db *sqlx.DB) error {
