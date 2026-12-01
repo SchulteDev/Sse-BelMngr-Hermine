@@ -1,23 +1,17 @@
 package hermine
 
 import (
+	"context"
 	"database/sql"
 )
 
 const bmDocRFC3339Milli = "2006-01-02T15:04:05.000Z"
 
-type SqlxSelecter interface {
-	Select(dest any, query string, args ...any) error
-}
-
-type SqlxGetter interface {
-	Get(dest any, query string, args ...any) error
-}
-
+// SqlxExecutor is implemented by *sqlx.DB and *sqlx.Tx.
 type SqlxExecutor interface {
-	SqlxSelecter
-	SqlxGetter
-	Exec(query string, args ...any) (sql.Result, error)
+	SelectContext(ctx context.Context, dest any, query string, args ...any) error
+	GetContext(ctx context.Context, dest any, query string, args ...any) error
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
 type bmDocEntity struct {

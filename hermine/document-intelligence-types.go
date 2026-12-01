@@ -6,8 +6,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	log "github.com/sirupsen/logrus"
 )
 
 const documentTypeInvoice = "invoice"
@@ -199,7 +197,7 @@ func truncateRunes(s string, maxRunes int) string {
 	return string([]rune(s)[:maxRunes-utf8.RuneCountInString(truncationSuffix)]) + truncationSuffix
 }
 
-func (d *diDocument) getContentFieldCommaSeperated(fieldName string) string {
+func (d *diDocument) getContentFieldCommaSeparated(fieldName string) string {
 	rawContent := d.Fields[fieldName].Content
 	commaContent := strings.ReplaceAll(rawContent, "\n", ", ")
 	commaContent = strings.TrimRight(commaContent, ", ")
@@ -213,7 +211,6 @@ func (d *diDocument) getGross() *float64 {
 		return &field.ValueCurrency.Amount
 	}
 
-	log.Debug("Field 'InvoiceTotal' not found in document analysis for gross")
 	return nil
 }
 
@@ -223,7 +220,6 @@ func (d *diDocument) getGrossConfidence() *float64 {
 		return &field.Confidence
 	}
 
-	log.Debug("Field 'InvoiceTotal' not found in document analysis for gross confidence")
 	return nil
 }
 
@@ -234,7 +230,6 @@ func (d *diDocument) getVat() *float64 {
 	}
 
 	if len(*taxDetails.ValueArray) != 1 {
-		log.Debugf("Not exact one but %d TaxDetails from analysis", len(*taxDetails.ValueArray))
 		return nil
 	}
 
@@ -250,7 +245,6 @@ func (d *diDocument) getVat() *float64 {
 	vatAsStringNormalized := strings.ReplaceAll(vatAsString, ",", ".")
 	vat, err := strconv.ParseFloat(vatAsStringNormalized, 64)
 	if err != nil {
-		log.WithError(err).Debugf("%v", vatAsStringWithPercentSign)
 		return nil
 	}
 

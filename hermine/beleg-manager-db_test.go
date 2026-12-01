@@ -22,7 +22,7 @@ func Test_OpenBelegManagerDB(t *testing.T) {
 	require.NoError(t, openErr)
 	require.NotNil(t, db)
 
-	CloseDB(db)
+	require.NoError(t, db.Close())
 	pingErr := db.Ping()
 	assert.Error(t, pingErr)
 }
@@ -63,7 +63,7 @@ func Test_BackupBelegManagerDB(t *testing.T) {
 
 	db, openErr := OpenBelegManagerDB(t.Context(), dbFilePath)
 	require.NoError(t, openErr)
-	t.Cleanup(func() { CloseDB(db) })
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
 
 	backupPath, backupErr := BackupBelegManagerDB(t.Context(), db, dbFilePath)
 	require.NoError(t, backupErr)
@@ -71,7 +71,7 @@ func Test_BackupBelegManagerDB(t *testing.T) {
 
 	backupDB, openBackupErr := OpenBelegManagerDB(t.Context(), backupPath)
 	require.NoError(t, openBackupErr, "backup must be a valid BelegManager database")
-	t.Cleanup(func() { CloseDB(backupDB) })
+	t.Cleanup(func() { assert.NoError(t, backupDB.Close()) })
 	var version int
 	require.NoError(t, backupDB.Get(&version, sseBelMngrDBVersionQuery))
 	assert.Equal(t, belMngrSupportedDBVersion, version)
@@ -100,7 +100,7 @@ func Test_PruneBelegManagerBackups(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dataDir, name), []byte("x"), 0o600))
 	}
 
-	require.NoError(t, PruneBelegManagerBackups(dbFilePath, 2))
+	require.NoError(t, PruneBelegManagerBackups(t.Context(), dbFilePath, 2))
 
 	for _, name := range unrelatedFiles {
 		assert.FileExists(t, filepath.Join(dataDir, name))
@@ -110,7 +110,7 @@ func Test_PruneBelegManagerBackups(t *testing.T) {
 	assert.FileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20251231235959.db4"))
 	assert.FileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20261201093015.db4"))
 
-	require.NoError(t, PruneBelegManagerBackups(dbFilePath, 0), "0 keeps all backups")
+	require.NoError(t, PruneBelegManagerBackups(t.Context(), dbFilePath, 0), "0 keeps all backups")
 	assert.FileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20251231235959.db4"))
 	assert.FileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20261201093015.db4"))
 }

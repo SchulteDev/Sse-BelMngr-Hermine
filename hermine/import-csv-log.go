@@ -1,13 +1,17 @@
 package hermine
 
 import (
+	"context"
 	"encoding/csv"
+	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
 
-	log "github.com/sirupsen/logrus"
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
 type processingDoneData struct {
@@ -28,40 +32,38 @@ func (pdd processingDoneData) toCsvLogRow() []string {
 	return logRow
 }
 
-func logToCsv(belegManagerDirectory *os.File, pdds []*processingDoneData) {
+func logToCsv(ctx context.Context, belegManagerDirectory *os.File, pdds []*processingDoneData) (err error) {
 	csvLogFileName := fmt.Sprintf("_import-log-%s.csv", now().Format(flatDateTime))
 	csvLogFilePath := filepath.Join(belegManagerDirectory.Name(), csvLogFileName)
-	csvLogFile, openCsvFileErr := os.Create(csvLogFilePath)
-	if openCsvFileErr != nil {
-		log.WithError(openCsvFileErr).Warnf("Failed to open CSV log file %s", csvLogFilePath)
-		return
+	csvLogFile, err := os.Create(csvLogFilePath)
+	if err != nil {
+		return fmt.Errorf("failed to create CSV log file: %w", err)
 	}
-	defer func() {
-		if err := csvLogFile.Close(); err != nil {
-			log.WithError(err).Debugf("Failed to close CSV log file %s", csvLogFilePath)
-		}
-	}()
+	defer func() { err = errors.Join(err, csvLogFile.Close()) }()
 
-	writeToCsvLog(csvLogFile, pdds)
+	if err := writeToCsvLog(csvLogFile, pdds); err != nil {
+		return fmt.Errorf("failed to write CSV log file %s: %w", csvLogFilePath, err)
+	}
+	logctx.From(ctx).InfoContext(ctx, "Wrote CSV log file", slog.String("csv_log_file", csvLogFilePath))
+
+	return nil
 }
 
-func writeToCsvLog(csvLogFile *os.File, pdds []*processingDoneData) {
-	csvLogFileWriter := csv.NewWriter(csvLogFile)
-	defer csvLogFileWriter.Flush()
+func writeToCsvLog(w io.Writer, pdds []*processingDoneData) error {
+	csvLogFileWriter := csv.NewWriter(w)
 
 	csvHeaders := []string{"OriginalPath", "BelegID", "BelegName", "BelegDate", fieldInvoiceTotal, "InvoiceTotalConfidence", "VatRate"}
-	if writeHeadersErr := csvLogFileWriter.Write(csvHeaders); writeHeadersErr != nil {
-		log.WithError(writeHeadersErr).Warn("Failed to write CSV headers")
+	if err := csvLogFileWriter.Write(csvHeaders); err != nil {
+		return err
 	}
-
 	for _, pdd := range pdds {
-		row := pdd.toCsvLogRow()
-		if writeRowErr := csvLogFileWriter.Write(row); writeRowErr != nil {
-			log.WithError(writeRowErr).Warnf("Failed to write row to CSV file %s", csvLogFile.Name())
+		if err := csvLogFileWriter.Write(pdd.toCsvLogRow()); err != nil {
+			return err
 		}
 	}
+	csvLogFileWriter.Flush()
 
-	log.Infof("Wrote CSV log file %s", csvLogFile.Name())
+	return csvLogFileWriter.Error()
 }
 
 func belegToCsvLog(beleg *bmDocBeleg) []string {
@@ -102,14 +104,4 @@ func convertStringPointerToString(value *string) string {
 	}
 
 	return ""
-}
-
-func diDocumentIsTypeInvoice(logger *log.Entry, d diDocument) error {
-	if !d.isTypeInvoice() {
-		err := fmt.Errorf("not an invoice, but %s", d.DocType)
-		logger.WithError(err).Debug()
-		return err
-	}
-
-	return nil
 }

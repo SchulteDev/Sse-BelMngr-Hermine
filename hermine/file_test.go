@@ -10,9 +10,6 @@ import (
 )
 
 func Test_copyFileIntoDirectoryIfTargetDoesNotExist_copyOneFile(t *testing.T) {
-	testLogger, _ := newDebuggingNullLogger(t)
-	testLoggerEntry := testLogger.WithField("test", t.Name())
-
 	fileToCopy, createErr := os.CreateTemp(t.TempDir(), "testfile1.txt")
 	require.NoError(t, createErr)
 	t.Cleanup(func() {
@@ -24,7 +21,7 @@ func Test_copyFileIntoDirectoryIfTargetDoesNotExist_copyOneFile(t *testing.T) {
 	require.NoError(t, fileToCopyCloseErr)
 
 	targetDirectory := t.TempDir()
-	createdFile, createCopyErr := copyFileIntoDirectoryIfTargetDoesNotExist(testLoggerEntry, fileToCopy.Name(), targetDirectory)
+	createdFile, createCopyErr := copyFileIntoDirectoryIfTargetDoesNotExist(t.Context(), fileToCopy.Name(), targetDirectory)
 	require.NoError(t, createCopyErr)
 	require.NotNil(t, createdFile)
 
@@ -35,9 +32,6 @@ func Test_copyFileIntoDirectoryIfTargetDoesNotExist_copyOneFile(t *testing.T) {
 }
 
 func Test_copyFileIntoDirectoryIfTargetDoesNotExist_targetAlreadyPresent(t *testing.T) {
-	testLogger, _ := newDebuggingNullLogger(t)
-	testLoggerEntry := testLogger.WithField("test", t.Name())
-
 	fileToCopy, createErr := os.CreateTemp(t.TempDir(), "testfile2.txt")
 	require.NoError(t, createErr)
 	fileToCopyName := fileToCopy.Name()
@@ -63,7 +57,7 @@ func Test_copyFileIntoDirectoryIfTargetDoesNotExist_targetAlreadyPresent(t *test
 	emptyFileCloseErr := emptyFile.Close()
 	require.NoError(t, emptyFileCloseErr)
 
-	createdFile, createCopyErr := copyFileIntoDirectoryIfTargetDoesNotExist(testLoggerEntry, fileToCopyName, targetDirectory)
+	createdFile, createCopyErr := copyFileIntoDirectoryIfTargetDoesNotExist(t.Context(), fileToCopyName, targetDirectory)
 	require.NoError(t, createCopyErr)
 	require.NotNil(t, createdFile)
 

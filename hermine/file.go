@@ -1,104 +1,73 @@
 package hermine
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 
-	log "github.com/sirupsen/logrus"
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
-func copyFileIntoDirectoryIfTargetDoesNotExist(logger *log.Entry, filePath, directoryPath string) (string, error) {
-	originalFileBaseName := filepath.Base(filePath)
-	fileName := originalFileBaseName
+// copyFileIntoDirectoryIfTargetDoesNotExist copies filePath into directoryPath and returns the name of the copy.
+// If a file with the same name already exists there, a timestamp is appended to the name of the copy.
+func copyFileIntoDirectoryIfTargetDoesNotExist(ctx context.Context, filePath, directoryPath string) (string, error) {
+	logger := logctx.From(ctx)
+	fileName := filepath.Base(filePath)
 	targetFilePath := filepath.Join(directoryPath, fileName)
-	copyErr := copyFileToTargetIfTargetDoesNotExist(logger, filePath, targetFilePath)
-	if copyErr != nil && os.IsExist(copyErr) {
-		fileExt := filepath.Ext(originalFileBaseName)
-		fileBaseName := originalFileBaseName[:len(originalFileBaseName)-len(fileExt)]
-		nowAsFlatDateTime := now().Format(flatDateTime)
-		fileNameWithTimeSuffix := fmt.Sprintf("%s_%s%s", fileBaseName, nowAsFlatDateTime, fileExt)
-		targetFilePathWithTimeSuffix := filepath.Join(directoryPath, fileNameWithTimeSuffix)
-		logger.WithError(copyErr).Debugf("File %s already exists, copying %s to %s", targetFilePath, filePath, targetFilePathWithTimeSuffix)
-		if copyErr = copyFileToTargetIfTargetDoesNotExist(logger, filePath, targetFilePathWithTimeSuffix); copyErr == nil {
-			logger.Debugf("Copied %s to %s", filePath, targetFilePathWithTimeSuffix)
-			return fileNameWithTimeSuffix, nil
-		}
+	copyErr := copyFileToTargetIfTargetDoesNotExist(filePath, targetFilePath)
+	if errors.Is(copyErr, os.ErrExist) {
+		fileExt := filepath.Ext(fileName)
+		fileNameWithTimeSuffix := fmt.Sprintf("%s_%s%s", fileName[:len(fileName)-len(fileExt)], now().Format(flatDateTime), fileExt)
+		logger.DebugContext(ctx, "File already exists, copying with time suffix",
+			slog.String("existing", targetFilePath), slog.String("target", fileNameWithTimeSuffix))
+		fileName = fileNameWithTimeSuffix
+		targetFilePath = filepath.Join(directoryPath, fileName)
+		copyErr = copyFileToTargetIfTargetDoesNotExist(filePath, targetFilePath)
 	}
 	if copyErr != nil {
-		logger.WithError(copyErr).Warnf("Error copying file %s to directory %s", filePath, directoryPath)
-		return "", copyErr
+		return "", fmt.Errorf("failed to copy %s into %s: %w", filePath, directoryPath, copyErr)
 	}
 
-	logger.Debugf("Copied %s to %s", filePath, targetFilePath)
+	logger.DebugContext(ctx, "Copied file", slog.String("source", filePath), slog.String("target", targetFilePath))
 	return fileName, nil
 }
 
-func copyFileToTargetIfTargetDoesNotExist(logger *log.Entry, filePath, targetPath string) error {
-	copyLogger := logger.WithField("file_to_backup", filePath).WithField("target", targetPath)
-	closeFile := func(f *os.File) {
-		fileLogger := copyLogger.WithField("file", f.Name())
-		fileBaseName := filepath.Base(f.Name())
-		if closeErr := f.Close(); closeErr == nil {
-			fileLogger.Tracef("Closed file %s", fileBaseName)
-		} else {
-			fileLogger.Warnf("Failed to close file %s: %v", fileBaseName, closeErr)
-		}
+// copyFileToTargetIfTargetDoesNotExist copies filePath to targetPath with the same permissions. It returns an
+// error matching os.ErrExist if targetPath already exists.
+func copyFileToTargetIfTargetDoesNotExist(filePath, targetPath string) (err error) {
+	sourceFile, err := os.Open(filePath)
+	if err != nil {
+		return err
 	}
+	defer func() { err = errors.Join(err, sourceFile.Close()) }()
 
-	copyLogger.Trace("Creating copy of file...")
-
-	sourceFile, openSrcErr := os.Open(filePath)
-	if openSrcErr != nil {
-		copyLogger.WithError(openSrcErr).Warnf("Failed to open source file: %v", openSrcErr)
-		return openSrcErr
-	}
-	defer closeFile(sourceFile)
-
-	if _, targetStatErr := os.Stat(targetPath); targetStatErr == nil {
-		copyLogger.Debug("Target file already exists")
-		return os.ErrExist
-	} else if !os.IsNotExist(targetStatErr) {
-		copyLogger.WithError(targetStatErr).Warnf("Failed to stat target file")
-		return targetStatErr
-	}
-
-	destinationFile, createErr := os.Create(targetPath)
-	if createErr != nil {
-		copyLogger.WithError(createErr).Warnf("Failed to create destination file: %v", createErr)
-		return createErr
-	}
-	defer closeFile(destinationFile)
-
-	_, copyErr := io.Copy(destinationFile, sourceFile)
-	if copyErr != nil {
-		copyLogger.WithError(copyErr).Warnf("Failed to copy file contents: %v", copyErr)
-		return copyErr
-	}
-	if stat, statErr := os.Stat(filePath); statErr != nil {
-		copyLogger.WithError(statErr).Warnf("Failed to stat file permissions: %v", statErr)
-		return statErr
-	} else if chmodErr := os.Chmod(targetPath, stat.Mode()); chmodErr != nil {
-		copyLogger.WithError(chmodErr).Warnf("Failed to set file permissions: %v", chmodErr)
-		return chmodErr
-	}
-
-	if syncErr := destinationFile.Sync(); syncErr != nil {
-		copyLogger.WithError(syncErr).Errorf("Failed to sync destination file: %v", syncErr)
-		return syncErr
-	}
-
-	copyLogger.Debug("File copied successfully")
-	return nil
-}
-
-func removeFile(logger *log.Entry, filePath string) error {
-	if err := os.Remove(filePath); err != nil {
-		logger.WithError(err).Warnf("Failed to remove file %s", filePath)
+	sourceInfo, err := sourceFile.Stat()
+	if err != nil {
 		return err
 	}
 
-	logger.Debugf("Removed file %s", filePath)
-	return nil
+	if _, targetStatErr := os.Stat(targetPath); targetStatErr == nil {
+		return fmt.Errorf("target file %s: %w", targetPath, os.ErrExist)
+	} else if !errors.Is(targetStatErr, os.ErrNotExist) {
+		return targetStatErr
+	}
+
+	destinationFile, err := os.Create(targetPath)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, destinationFile.Close()) }()
+
+	if _, err := io.Copy(destinationFile, sourceFile); err != nil {
+		return err
+	}
+	if err := os.Chmod(targetPath, sourceInfo.Mode()); err != nil {
+		return err
+	}
+
+	return destinationFile.Sync()
 }

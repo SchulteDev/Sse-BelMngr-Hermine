@@ -2,15 +2,20 @@ package hermine
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 	"github.com/jmoiron/sqlx"
-	log "github.com/sirupsen/logrus"
 	"golang.org/x/sync/errgroup"
 )
+
+// ErrNotAnInvoice is returned for analyzed documents that Document Intelligence did not classify as invoice.
+var ErrNotAnInvoice = errors.New("document is not an invoice")
 
 // DIConfig configures the access to Azure AI Document Intelligence.
 type DIConfig struct {
@@ -22,10 +27,10 @@ type DIConfig struct {
 
 // ProcessFiles analyzes filesToImport with Document Intelligence, at most concurrency files at a time,
 // imports the results into the BelegManager database and writes a CSV log into belegManagerDirectory.
-func ProcessFiles(ctx context.Context, db *sqlx.DB, diConfig DIConfig, concurrency int, belegManagerDirectory *os.File, filesToImport []string) {
+func ProcessFiles(ctx context.Context, db *sqlx.DB, diConfig DIConfig, concurrency int, belegManagerDirectory *os.File, filesToImport []string) error {
 	client := newDIClient(diConfig)
 	pdds := gatherResultsFromProcessingFiles(ctx, db, client, concurrency, belegManagerDirectory, filesToImport)
-	logToCsv(belegManagerDirectory, pdds)
+	return logToCsv(ctx, belegManagerDirectory, pdds)
 }
 
 func gatherResultsFromProcessingFiles(ctx context.Context, db *sqlx.DB, client *diClient, concurrency int, belegManagerDirectory *os.File, filesToImport []string) []*processingDoneData {
@@ -50,17 +55,16 @@ func gatherResultsFromProcessingFiles(ctx context.Context, db *sqlx.DB, client *
 	return pdds
 }
 
+// processFile analyzes and imports one file. It is the boundary where per-file failures are logged.
 func processFile(ctx context.Context, db *sqlx.DB, dbSemaphore chan struct{}, client *diClient, belegManagerDirectory *os.File, rawPathOfFileToImport string) []*processingDoneData {
 	pathOfFileToImport := filepath.Clean(rawPathOfFileToImport)
-	pathOfFileToImportBaseName := filepath.Base(pathOfFileToImport)
-	fileLogger := log.
-		WithField("file_to_import_base_name", pathOfFileToImportBaseName).
-		WithField("file_to_import_full_path", pathOfFileToImport)
-	fileLogger.Tracef("Processing %s...", pathOfFileToImportBaseName)
+	fileLogger := logctx.From(ctx).With(slog.String("file", pathOfFileToImport))
+	ctx = logctx.With(ctx, fileLogger)
+	fileLogger.Log(ctx, logctx.LevelTrace, "Processing file")
 
-	analysisResult, arErr := client.enqueueAnalysisAndWaitForCompletion(ctx, fileLogger, pathOfFileToImport)
+	analysisResult, arErr := client.enqueueAnalysisAndWaitForCompletion(ctx, pathOfFileToImport)
 	if arErr != nil {
-		fileLogger.WithError(arErr).Warn("Failed to analyze file")
+		fileLogger.WarnContext(ctx, "Failed to analyze file", slog.Any("error", arErr))
 		pdd := processingDoneData{pathOfFileToImport: pathOfFileToImport}
 		return []*processingDoneData{&pdd}
 	}
@@ -68,13 +72,14 @@ func processFile(ctx context.Context, db *sqlx.DB, dbSemaphore chan struct{}, cl
 	pdds := make([]*processingDoneData, 0, len(analysisResult.Documents))
 	for i, documentFromAnalysis := range analysisResult.Documents {
 		pdd := processingDoneData{pathOfFileToImport: pathOfFileToImport, doc: &documentFromAnalysis}
-		fileLogger.Debugf("%s analyzed, importing document nr %d...", pathOfFileToImportBaseName, i+1)
+		docLogger := fileLogger.With(slog.Int("document", i+1))
+		docLogger.DebugContext(ctx, "File analyzed, importing document")
 
-		if beleg, importErr := importIntoBelegManager(ctx, fileLogger, db, dbSemaphore, belegManagerDirectory, pathOfFileToImport, documentFromAnalysis); importErr == nil {
+		if beleg, importErr := importIntoBelegManager(logctx.With(ctx, docLogger), db, dbSemaphore, belegManagerDirectory, pathOfFileToImport, documentFromAnalysis); importErr == nil {
 			pdd.beleg = beleg
-			fileLogger.Debugf("Document nr %d from %s imported", i+1, pathOfFileToImportBaseName)
+			docLogger.DebugContext(ctx, "Document imported")
 		} else {
-			fileLogger.WithError(importErr).Warn("Failed to import file")
+			docLogger.WarnContext(ctx, "Failed to import document", slog.Any("error", importErr))
 		}
 
 		pdds = append(pdds, &pdd)
@@ -85,9 +90,9 @@ func processFile(ctx context.Context, db *sqlx.DB, dbSemaphore chan struct{}, cl
 
 // importIntoBelegManager imports one analysed document within a single transaction. On any error the
 // transaction is rolled back and a file already copied into the BelegManager directory is removed again.
-func importIntoBelegManager(ctx context.Context, logger *log.Entry, db *sqlx.DB, dbSemaphore chan struct{}, belegManagerDirectory *os.File, pathOfFileToImport string, analysedDocument diDocument) (*bmDocBeleg, error) {
-	if documentIsNoInvoiceErr := diDocumentIsTypeInvoice(logger, analysedDocument); documentIsNoInvoiceErr != nil {
-		return nil, documentIsNoInvoiceErr
+func importIntoBelegManager(ctx context.Context, db *sqlx.DB, dbSemaphore chan struct{}, belegManagerDirectory *os.File, pathOfFileToImport string, analysedDocument diDocument) (*bmDocBeleg, error) {
+	if !analysedDocument.isTypeInvoice() {
+		return nil, fmt.Errorf("%w, but %q", ErrNotAnInvoice, analysedDocument.DocType)
 	}
 
 	// Block if another transaction is in progress, release 'dbSemaphore' via defer.
@@ -103,7 +108,7 @@ func importIntoBelegManager(ctx context.Context, logger *log.Entry, db *sqlx.DB,
 	// Rolls back on every error path and on panic; after a successful Commit it is a no-op returning sql.ErrTxDone.
 	defer func() { _ = tx.Rollback() }()
 
-	beleg, copiedFilePath, err := importInTransaction(logger, tx, belegManagerDirectory, pathOfFileToImport, analysedDocument)
+	beleg, copiedFilePath, err := importInTransaction(ctx, tx, belegManagerDirectory, pathOfFileToImport, analysedDocument)
 	if err == nil {
 		if commitErr := tx.Commit(); commitErr != nil {
 			err = fmt.Errorf("failed to commit transaction: %w", commitErr)
@@ -111,29 +116,33 @@ func importIntoBelegManager(ctx context.Context, logger *log.Entry, db *sqlx.DB,
 	}
 	if err != nil {
 		if copiedFilePath != "" {
-			_ = removeFile(logger, copiedFilePath)
+			if removeErr := os.Remove(copiedFilePath); removeErr != nil {
+				err = errors.Join(err, fmt.Errorf("failed to remove copied file: %w", removeErr))
+			}
 		}
 		return nil, err
 	}
-	logger.Debug("Transaction committed")
+	logctx.From(ctx).DebugContext(ctx, "Transaction committed")
 
 	return beleg, nil
 }
 
 // importInTransaction creates or updates the Beleg and links its categories. The returned copiedFilePath is
 // non-empty if the file to import was copied into the BelegManager directory, also on error.
-func importInTransaction(logger *log.Entry, tx *sqlx.Tx, belegManagerDirectory *os.File, pathOfFileToImport string, analysedDocument diDocument) (*bmDocBeleg, string, error) {
+func importInTransaction(ctx context.Context, tx *sqlx.Tx, belegManagerDirectory *os.File, pathOfFileToImport string, analysedDocument diDocument) (*bmDocBeleg, string, error) {
 	repo := newRepository(tx)
-	beleg, copiedFilePath, err := repo.createOrUpdateBeleg(logger, belegManagerDirectory, pathOfFileToImport, analysedDocument)
+	beleg, copiedFilePath, err := repo.createOrUpdateBeleg(ctx, belegManagerDirectory, pathOfFileToImport, analysedDocument)
 	if err != nil {
 		return nil, copiedFilePath, err
 	}
 
-	if linkCustomerCategoryErr := repo.linkCategoryToBeleg(logger, analysedDocument, fieldCustomerName, beleg); linkCustomerCategoryErr != nil {
-		return nil, copiedFilePath, fmt.Errorf("failed to link customer category: %w", linkCustomerCategoryErr)
+	customer := analysedDocument.getContentFieldCommaSeparated(fieldCustomerName)
+	if err := repo.linkCategoryToBeleg(ctx, customer, beleg); err != nil {
+		return nil, copiedFilePath, fmt.Errorf("failed to link customer category: %w", err)
 	}
-	if linkVendorCategoryErr := repo.linkCategoryToBeleg(logger, analysedDocument, fieldVendorName, beleg); linkVendorCategoryErr != nil {
-		return nil, copiedFilePath, fmt.Errorf("failed to link vendor category: %w", linkVendorCategoryErr)
+	vendor := analysedDocument.getContentFieldCommaSeparated(fieldVendorName)
+	if err := repo.linkCategoryToBeleg(ctx, vendor, beleg); err != nil {
+		return nil, copiedFilePath, fmt.Errorf("failed to link vendor category: %w", err)
 	}
 
 	return beleg, copiedFilePath, nil

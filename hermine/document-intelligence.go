@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
@@ -15,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	log "github.com/sirupsen/logrus"
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
 const (
@@ -82,14 +83,14 @@ type diResponse struct {
 	body       []byte
 }
 
-func (c *diClient) enqueueAnalysisAndWaitForCompletion(ctx context.Context, logger *log.Entry, pathOfFileToImport string) (*diAnalyzeResult, error) {
+func (c *diClient) enqueueAnalysisAndWaitForCompletion(ctx context.Context, pathOfFileToImport string) (*diAnalyzeResult, error) {
 	if c.timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.timeout)
 		defer cancel()
 	}
 
-	result, err := c.analyze(ctx, logger, pathOfFileToImport)
+	result, err := c.analyze(ctx, pathOfFileToImport)
 	if err != nil && errors.Is(err, context.DeadlineExceeded) {
 		return nil, fmt.Errorf("document analysis did not complete within %s: %w", c.timeout, err)
 	}
@@ -97,25 +98,25 @@ func (c *diClient) enqueueAnalysisAndWaitForCompletion(ctx context.Context, logg
 	return result, err
 }
 
-func (c *diClient) analyze(ctx context.Context, logger *log.Entry, pathOfFileToImport string) (*diAnalyzeResult, error) {
-	runningAnalysisURL, enqueueErr := c.enqueueAnalysis(ctx, logger, pathOfFileToImport)
+func (c *diClient) analyze(ctx context.Context, pathOfFileToImport string) (*diAnalyzeResult, error) {
+	runningAnalysisURL, enqueueErr := c.enqueueAnalysis(ctx, pathOfFileToImport)
 	if enqueueErr != nil {
 		return nil, enqueueErr
 	}
 
-	pollResult, pollErr := c.pollUntilCompletion(ctx, logger, runningAnalysisURL)
+	pollResult, pollErr := c.pollUntilCompletion(ctx, runningAnalysisURL)
 	if pollErr != nil {
 		return nil, pollErr
 	}
 	if pollResult.AnalyzeResult == nil {
 		return nil, fmt.Errorf("%w: analyzeResult is missing", errDIUnexpectedResponse)
 	}
-	logger.Debugf("Analysis done, contains %d document(s)", len(pollResult.AnalyzeResult.Documents))
+	logctx.From(ctx).DebugContext(ctx, "Analysis done", slog.Int("documents", len(pollResult.AnalyzeResult.Documents)))
 
 	return pollResult.AnalyzeResult, nil
 }
 
-func (c *diClient) enqueueAnalysis(ctx context.Context, logger *log.Entry, pathOfFileToImport string) (*url.URL, error) {
+func (c *diClient) enqueueAnalysis(ctx context.Context, pathOfFileToImport string) (*url.URL, error) {
 	fileContent, readFileErr := os.ReadFile(pathOfFileToImport)
 	if readFileErr != nil {
 		return nil, fmt.Errorf("failed to read file to analyze: %w", readFileErr)
@@ -131,8 +132,8 @@ func (c *diClient) enqueueAnalysis(ctx context.Context, logger *log.Entry, pathO
 		return req, nil
 	}
 
-	logger.Trace("Submitting file for DI analysis...")
-	resp, err := c.doWithRetry(ctx, logger, newRequest)
+	logctx.From(ctx).Log(ctx, logctx.LevelTrace, "Submitting file for analysis")
+	resp, err := c.doWithRetry(ctx, newRequest)
 	if err != nil {
 		return nil, err
 	}
@@ -141,25 +142,30 @@ func (c *diClient) enqueueAnalysis(ctx context.Context, logger *log.Entry, pathO
 	}
 
 	operationLocation := resp.header.Get("Operation-Location")
-	logger.WithField("operation_location", operationLocation).Debug()
+	logctx.From(ctx).DebugContext(ctx, "Analysis submitted", slog.String("operation_location", operationLocation))
 	if operationLocation == "" {
 		return nil, fmt.Errorf("%w: Operation-Location header missing", errDIUnexpectedResponse)
 	}
 
-	return url.Parse(operationLocation)
+	operationURL, parseErr := url.Parse(operationLocation)
+	if parseErr != nil {
+		return nil, fmt.Errorf("%w: invalid Operation-Location header: %w", errDIUnexpectedResponse, parseErr)
+	}
+
+	return operationURL, nil
 }
 
-func (c *diClient) pollUntilCompletion(ctx context.Context, logger *log.Entry, pollingURL *url.URL) (*diAnalysisStatus, error) {
+func (c *diClient) pollUntilCompletion(ctx context.Context, pollingURL *url.URL) (*diAnalysisStatus, error) {
 	newRequest := func(ctx context.Context) (*http.Request, error) {
 		return http.NewRequestWithContext(ctx, http.MethodGet, pollingURL.String(), nil)
 	}
 
 	for {
-		resp, err := c.doWithRetry(ctx, logger, newRequest)
+		resp, err := c.doWithRetry(ctx, newRequest)
 		if err != nil {
 			return nil, err
 		}
-		analysisStatus, done, evalErr := evaluatePollResponse(logger, resp)
+		analysisStatus, done, evalErr := evaluatePollResponse(ctx, resp)
 		if done || evalErr != nil {
 			return analysisStatus, evalErr
 		}
@@ -176,7 +182,7 @@ func (c *diClient) pollUntilCompletion(ctx context.Context, logger *log.Entry, p
 
 // evaluatePollResponse returns done=true with the status once the analysis succeeded, or an error if it failed,
 // was canceled or the response is unexpected. done=false means the analysis is still in progress.
-func evaluatePollResponse(logger *log.Entry, resp *diResponse) (*diAnalysisStatus, bool, error) {
+func evaluatePollResponse(ctx context.Context, resp *diResponse) (*diAnalysisStatus, bool, error) {
 	if resp.statusCode != http.StatusOK {
 		return nil, false, fmt.Errorf("%w: polling returned HTTP status %d: %s", errDIUnexpectedResponse, resp.statusCode, truncateBody(resp.body))
 	}
@@ -186,16 +192,17 @@ func evaluatePollResponse(logger *log.Entry, resp *diResponse) (*diAnalysisStatu
 		return nil, false, fmt.Errorf("%w: failed to parse polling response: %w", errDIUnexpectedResponse, unmarshalErr)
 	}
 
+	logger := logctx.From(ctx)
 	switch {
 	case analysisStatus.isStatusSucceeded():
-		logger.Debug("Analysis succeeded")
+		logger.DebugContext(ctx, "Analysis succeeded")
 		return &analysisStatus, true, nil
 	case analysisStatus.isStatusFailedOrCanceled():
 		return nil, false, fmt.Errorf("%w: status %s, %s", errDIAnalysisFailed, analysisStatus.Status, analysisStatus.Error)
 	case analysisStatus.isStatusInProgress():
-		logger.Trace("Analysis running...")
+		logger.Log(ctx, logctx.LevelTrace, "Analysis running")
 	default:
-		logger.Warnf("Unexpected analysis status %q, trying again...", analysisStatus.Status)
+		logger.WarnContext(ctx, "Unexpected analysis status, trying again", slog.String("status", analysisStatus.Status))
 	}
 
 	return nil, false, nil
@@ -204,7 +211,7 @@ func evaluatePollResponse(logger *log.Entry, resp *diResponse) (*diAnalysisStatu
 // doWithRetry sends the request created by newRequest until the response is not retryable. Transport errors,
 // 408, 429 and 5xx responses are retried with exponential backoff and jitter, honoring a Retry-After header.
 // Other 4xx responses are returned as *diHTTPError. Retrying ends when ctx is done.
-func (c *diClient) doWithRetry(ctx context.Context, logger *log.Entry, newRequest func(ctx context.Context) (*http.Request, error)) (*diResponse, error) {
+func (c *diClient) doWithRetry(ctx context.Context, newRequest func(ctx context.Context) (*http.Request, error)) (*diResponse, error) {
 	for attempt := 0; ; attempt++ {
 		req, newRequestErr := newRequest(ctx)
 		if newRequestErr != nil {
@@ -217,16 +224,18 @@ func (c *diClient) doWithRetry(ctx context.Context, logger *log.Entry, newReques
 		switch {
 		case doErr != nil:
 			if ctx.Err() != nil {
-				return nil, ctx.Err()
+				return nil, fmt.Errorf("HTTP %s request: %w", req.Method, ctx.Err())
 			}
 			delay = c.backoff(attempt)
-			logger.WithError(doErr).Debugf("HTTP %s failed, retrying in %s...", req.Method, delay)
+			logctx.From(ctx).DebugContext(ctx, "HTTP request failed, retrying",
+				slog.String("method", req.Method), slog.Duration("delay", delay), slog.Any("error", doErr))
 		case isRetryableHTTPStatus(resp.statusCode):
 			delay = c.backoff(attempt)
 			if retryAfter, ok := parseRetryAfter(resp.header); ok {
 				delay = withJitter(retryAfter)
 			}
-			logger.Debugf("HTTP %s returned status %d, retrying in %s...", req.Method, resp.statusCode, delay)
+			logctx.From(ctx).DebugContext(ctx, "HTTP request returned retryable status, retrying",
+				slog.String("method", req.Method), slog.Int("status", resp.statusCode), slog.Duration("delay", delay))
 		case resp.statusCode >= http.StatusBadRequest:
 			return nil, &diHTTPError{statusCode: resp.statusCode, body: truncateBody(resp.body)}
 		default:

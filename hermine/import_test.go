@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
-	log "github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -31,26 +30,23 @@ func Test_importIntoBelegManager(t *testing.T) {
 	// given
 	useFakeClock(t, time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), time.Second)
 	dbSemaphore := make(chan struct{}, 1)
-	testLogger, _ := newDebuggingNullLogger(t)
-	testLoggerEntry := testLogger.WithField("test", t.Name())
-
 	tempDir := openTempDir(t)
 	database := openDatabaseFixture(t)
 	invoiceAbsFilePath, diAr := getDiResultFixture(t)
 
 	// when
-	importedBeleg, importErrInsert := importIntoBelegManager(t.Context(), testLoggerEntry, database, dbSemaphore, tempDir, invoiceAbsFilePath, diAr.AnalyzeResult.Documents[0])
+	importedBeleg, importErrInsert := importIntoBelegManager(t.Context(), database, dbSemaphore, tempDir, invoiceAbsFilePath, diAr.AnalyzeResult.Documents[0])
 	require.NoError(t, importErrInsert)
 
 	// then
-	createdBeleg := assertBelegCreated(t, testLoggerEntry, database, tempDir, importedBeleg, invoiceAbsFilePath)
+	createdBeleg := assertBelegCreated(t, database, tempDir, importedBeleg, invoiceAbsFilePath)
 
 	// when
-	reimportedBeleg, importErrUpdate := importIntoBelegManager(t.Context(), testLoggerEntry, database, dbSemaphore, tempDir, invoiceAbsFilePath, diAr.AnalyzeResult.Documents[0])
+	reimportedBeleg, importErrUpdate := importIntoBelegManager(t.Context(), database, dbSemaphore, tempDir, invoiceAbsFilePath, diAr.AnalyzeResult.Documents[0])
 	require.NoError(t, importErrUpdate)
 
 	// then
-	assertBelegUpdate(t, testLoggerEntry, database, createdBeleg, reimportedBeleg)
+	assertBelegUpdate(t, database, createdBeleg, reimportedBeleg)
 }
 
 // Test_importIntoBelegManager_rollbackOnError forces an error after the BmDoc_Asset, BmDoc_Beleg, the customer's
@@ -58,9 +54,6 @@ func Test_importIntoBelegManager(t *testing.T) {
 func Test_importIntoBelegManager_rollbackOnError(t *testing.T) {
 	// given
 	dbSemaphore := make(chan struct{}, 1)
-	testLogger, _ := newDebuggingNullLogger(t)
-	testLoggerEntry := testLogger.WithField("test", t.Name())
-
 	tempDir := openTempDir(t)
 	database := openDatabaseFixture(t)
 	invoiceAbsFilePath, diAr := getDiResultFixture(t)
@@ -72,7 +65,7 @@ func Test_importIntoBelegManager_rollbackOnError(t *testing.T) {
 	rowCountsBefore := countBmDocRows(t, database)
 
 	// when
-	beleg, importErr := importIntoBelegManager(t.Context(), testLoggerEntry, database, dbSemaphore, tempDir, invoiceAbsFilePath, diAr.AnalyzeResult.Documents[0])
+	beleg, importErr := importIntoBelegManager(t.Context(), database, dbSemaphore, tempDir, invoiceAbsFilePath, diAr.AnalyzeResult.Documents[0])
 
 	// then
 	require.ErrorContains(t, importErr, "exists more than once")
@@ -145,11 +138,11 @@ func countBmDocRows(t *testing.T, db *sqlx.DB) map[string]int {
 	return counts
 }
 
-func assertBelegCreated(t *testing.T, logger *log.Entry, db *sqlx.DB, belegManagerDirectory *os.File, importedBeleg *bmDocBeleg, pathOfFileToImport string) *bmDocBeleg {
+func assertBelegCreated(t *testing.T, db *sqlx.DB, belegManagerDirectory *os.File, importedBeleg *bmDocBeleg, pathOfFileToImport string) *bmDocBeleg {
 	t.Helper()
 
 	repo := newRepository(db)
-	bmDocAssets, fileInfoForAsset, findAssetErr := repo.findAssets(logger, belegManagerDirectory, pathOfFileToImport)
+	bmDocAssets, fileInfoForAsset, findAssetErr := repo.findAssets(t.Context(), belegManagerDirectory, pathOfFileToImport)
 	require.NoError(t, findAssetErr)
 	require.Len(t, bmDocAssets, 1)
 	require.NotNil(t, fileInfoForAsset)
@@ -173,7 +166,7 @@ func assertBelegCreated(t *testing.T, logger *log.Entry, db *sqlx.DB, belegManag
 	require.Len(t, originalFileContent, len(finalBelegFileContent), "The lengths of the files' contents should be equal")
 	assert.Equal(t, originalFileContent, finalBelegFileContent, "The contents of the files should be equal")
 
-	beleg, findBelegErr := repo.findBelegByID(logger, 1)
+	beleg, findBelegErr := repo.findBelegByID(t.Context(), 1)
 	require.NoError(t, findBelegErr)
 	require.EqualValues(t, 1, beleg.ID)
 	require.Equal(t, importedBeleg, beleg)
@@ -188,7 +181,7 @@ func assertBelegCreated(t *testing.T, logger *log.Entry, db *sqlx.DB, belegManag
 	assert.Equal(t, testInvoiceDate, *beleg.BelegDate)
 	assertDefaultBmDocEntity(t, beleg.bmDocEntity)
 
-	msCategory, findMsCategoryErr := repo.findCategoryByName(logger, testVendorMicrosoft)
+	msCategory, findMsCategoryErr := repo.findCategoryByName(t.Context(), testVendorMicrosoft)
 	require.NoError(t, findMsCategoryErr)
 	require.EqualValues(t, 11, msCategory.ID)
 	assert.NotEmpty(t, msCategory.UUID)
@@ -196,7 +189,7 @@ func assertBelegCreated(t *testing.T, logger *log.Entry, db *sqlx.DB, belegManag
 	assert.EqualValues(t, 1, *msCategory.DocType)
 	assertDefaultBmDocEntity(t, msCategory.bmDocEntity)
 
-	ctsCategory, findCtsCategoryErr := repo.findCategoryByName(logger, testVendorContoso)
+	ctsCategory, findCtsCategoryErr := repo.findCategoryByName(t.Context(), testVendorContoso)
 	require.NoError(t, findCtsCategoryErr)
 	require.EqualValues(t, 12, ctsCategory.ID)
 	assert.NotEmpty(t, ctsCategory.UUID)
@@ -204,7 +197,7 @@ func assertBelegCreated(t *testing.T, logger *log.Entry, db *sqlx.DB, belegManag
 	assert.EqualValues(t, 1, *ctsCategory.DocType)
 	assertDefaultBmDocEntity(t, ctsCategory.bmDocEntity)
 
-	docLinks, findDocLinksErr := repo.findLinkByBelegAsTarget(logger, beleg)
+	docLinks, findDocLinksErr := repo.findLinkByBelegAsTarget(t.Context(), beleg)
 	require.NoError(t, findDocLinksErr)
 	require.Len(t, docLinks, 3)
 	foundAssetLink := false
@@ -227,11 +220,11 @@ func assertBelegCreated(t *testing.T, logger *log.Entry, db *sqlx.DB, belegManag
 	return beleg
 }
 
-func assertBelegUpdate(t *testing.T, logger *log.Entry, db *sqlx.DB, belegBefore, reimportedBeleg *bmDocBeleg) {
+func assertBelegUpdate(t *testing.T, db *sqlx.DB, belegBefore, reimportedBeleg *bmDocBeleg) {
 	t.Helper()
 
 	repo := newRepository(db)
-	beleg, findBelegErr := repo.findBelegByID(logger, 1)
+	beleg, findBelegErr := repo.findBelegByID(t.Context(), 1)
 	require.NoError(t, findBelegErr)
 	require.EqualValues(t, 1, beleg.ID)
 	require.Equal(t, reimportedBeleg, beleg)

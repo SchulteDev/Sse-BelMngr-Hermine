@@ -3,14 +3,16 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/hermine"
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 	"github.com/bmatcuk/doublestar/v4"
-	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 )
 
 var (
@@ -47,17 +49,19 @@ func validateCliArguments(_ *cobra.Command, _ []string) error {
 }
 
 func run(cmd *cobra.Command, _ []string) error {
-	initLogging(logLevelCliArgument)
-	ctx := cmd.Context()
+	logger := newLogger(cmd.OutOrStdout(), logLevelCliArgument)
+	if cfgFile := viper.ConfigFileUsed(); cfgFile != "" {
+		logger.Info("Using config file", slog.String("config_file", cfgFile))
+	}
+	ctx := logctx.With(cmd.Context(), logger)
 
 	filesToImport, globErr := doublestar.FilepathGlob(filesToImportGlobCliArgument)
 	if globErr != nil {
 		return fmt.Errorf("failed to get files to import from glob pattern %q: %w", filesToImportGlobCliArgument, globErr)
 	}
-	log.WithField("glob_pattern", filesToImportGlobCliArgument).
-		Debugf("Found %d file(s) for glob pattern", len(filesToImport))
+	logger.Debug("Found files to import", slog.String("glob_pattern", filesToImportGlobCliArgument), slog.Int("count", len(filesToImport)))
 	if len(filesToImport) == 0 {
-		log.Info("No files to import found")
+		logger.Info("No files to import found")
 		return nil
 	}
 
@@ -65,28 +69,31 @@ func run(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to open BelegManager data directory: %w", err)
 	}
-	defer func() {
-		if closeDirErr := belegManagerDirectory.Close(); closeDirErr != nil {
-			log.WithError(closeDirErr).Debugf("Failed to close: %v", belegManagerDirectory)
-		}
-	}()
+	defer func() { _ = belegManagerDirectory.Close() }()
 
 	sqLiteDB, openErr := hermine.OpenBelegManagerDB(ctx, absolutePathOfBelegManagerSqLiteDB)
 	if openErr != nil {
 		return openErr
 	}
-	defer hermine.CloseDB(sqLiteDB)
+	defer func() {
+		if closeErr := sqLiteDB.Close(); closeErr != nil {
+			logger.Warn("Failed to close BelegManager database", slog.Any("error", closeErr))
+		}
+	}()
 
 	backupPath, backupErr := hermine.BackupBelegManagerDB(ctx, sqLiteDB, absolutePathOfBelegManagerSqLiteDB)
 	if backupErr != nil {
 		return backupErr
 	}
-	log.WithField("backup_file", backupPath).Info("Backed up BelegManager database")
-	if pruneErr := hermine.PruneBelegManagerBackups(absolutePathOfBelegManagerSqLiteDB, keepBackupsCliArgument); pruneErr != nil {
-		log.WithError(pruneErr).Warn("Failed to remove old BelegManager database backups")
+	logger.Info("Backed up BelegManager database", slog.String("backup_file", backupPath))
+	if pruneErr := hermine.PruneBelegManagerBackups(ctx, absolutePathOfBelegManagerSqLiteDB, keepBackupsCliArgument); pruneErr != nil {
+		logger.Warn("Failed to remove old BelegManager database backups", slog.Any("error", pruneErr))
 	}
 
 	diConfig := hermine.DIConfig{Endpoint: diEndpointCliArgument, Key: diKeyCliArgument, Timeout: diTimeoutCliArgument}
-	hermine.ProcessFiles(ctx, sqLiteDB, diConfig, concurrencyCliArgument, belegManagerDirectory, filesToImport)
+	if logErr := hermine.ProcessFiles(ctx, sqLiteDB, diConfig, concurrencyCliArgument, belegManagerDirectory, filesToImport); logErr != nil {
+		logger.Warn("Failed to write CSV import log", slog.Any("error", logErr))
+	}
+
 	return nil
 }

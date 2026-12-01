@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/joho/godotenv"
-	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
@@ -150,7 +149,7 @@ func createLoggingFlags() {
 		"info",
 		"Log level (trace, debug, info, warn, error, fatal, panic)",
 	)
-	viper.SetDefault("log-level", logrus.InfoLevel.String())
+	viper.SetDefault("log-level", "info")
 }
 
 // envKeyReplacer maps flag names to environment variable names, e.g. di-key to DI_KEY.
@@ -168,8 +167,6 @@ func initConfiguration() error {
 	if err := viper.ReadInConfig(); err != nil {
 		return fmt.Errorf("failed to read config file %q: %w", cmdConfigFile, err)
 	}
-	fmt.Println("Using config file", viper.ConfigFileUsed())
-
 	return nil
 }
 

@@ -29,12 +29,9 @@ func Test_enqueueAnalysisAndWaitForCompletion(t *testing.T) {
 		t.Skip("Skipping test because DI_ENDPOINT and/or DI_KEY is not set")
 	}
 
-	testLogger, _ := newDebuggingNullLogger(t)
-	testLoggerEntry := testLogger.WithField("test", t.Name())
-
 	client := newDIClient(DIConfig{Endpoint: diEndpoint, Key: diKey, Timeout: 5 * time.Minute})
 	invoiceFilePath := filepath.Join("testdata", invoiceExampleFileName)
-	diAr, analysisErr := client.enqueueAnalysisAndWaitForCompletion(t.Context(), testLoggerEntry, invoiceFilePath)
+	diAr, analysisErr := client.enqueueAnalysisAndWaitForCompletion(t.Context(), invoiceFilePath)
 
 	require.NoError(t, analysisErr)
 	require.NotNil(t, diAr)
@@ -125,10 +122,9 @@ func recordSleeps(client *diClient) *[]time.Duration {
 func analyzeTestInvoice(t *testing.T, client *diClient) (*diAnalyzeResult, error) {
 	t.Helper()
 
-	testLogger, _ := newDebuggingNullLogger(t)
 	invoiceFilePath := filepath.Join(testDataDirectoryName, invoiceExampleFileName)
 
-	return client.enqueueAnalysisAndWaitForCompletion(t.Context(), testLogger.WithField("test", t.Name()), invoiceFilePath)
+	return client.enqueueAnalysisAndWaitForCompletion(t.Context(), invoiceFilePath)
 }
 
 func Test_diClient_succeedsAfterRunning(t *testing.T) {
@@ -251,11 +247,9 @@ func Test_diClient_deadlineExceeded(t *testing.T) {
 func Test_diClient_canceledContext(t *testing.T) {
 	fake := &fakeDIServer{t: t, pollReplies: []fakeReply{{status: http.StatusOK, body: testRunningBody}}}
 	client := newTestDIClient(fake.start().URL)
-	testLogger, _ := newDebuggingNullLogger(t)
-
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err := client.enqueueAnalysisAndWaitForCompletion(ctx, testLogger.WithField("test", t.Name()), filepath.Join(testDataDirectoryName, invoiceExampleFileName))
+	_, err := client.enqueueAnalysisAndWaitForCompletion(ctx, filepath.Join(testDataDirectoryName, invoiceExampleFileName))
 
 	require.ErrorIs(t, err, context.Canceled)
 }

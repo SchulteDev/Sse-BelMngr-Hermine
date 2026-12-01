@@ -4,15 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
-	log "github.com/sirupsen/logrus"
 	_ "modernc.org/sqlite" // Imported for usage with sqlx, which relies on a database driver
 )
 
@@ -50,12 +51,10 @@ func OpenBelegManagerDB(ctx context.Context, dbFilePath string) (*sqlx.DB, error
 	}
 
 	if versionErr := checkSupportedBelegManagerDBVersion(ctx, db); versionErr != nil {
-		CloseDB(db)
-		return nil, versionErr
+		return nil, errors.Join(versionErr, db.Close())
 	}
 	if tablesErr := checkPresupposedTables(ctx, db); tablesErr != nil {
-		CloseDB(db)
-		return nil, tablesErr
+		return nil, errors.Join(tablesErr, db.Close())
 	}
 
 	return db, nil
@@ -68,10 +67,9 @@ func openSqLiteDB(ctx context.Context, dbFilePath string) (*sqlx.DB, error) {
 		return nil, fmt.Errorf("failed to open SQLite database %q: %w", dbFilePath, openErr)
 	}
 	if pingErr := sqliteDB.PingContext(ctx); pingErr != nil {
-		CloseDB(sqliteDB)
-		return nil, fmt.Errorf("failed to connect to SQLite database %q: %w", dbFilePath, pingErr)
+		return nil, errors.Join(fmt.Errorf("failed to connect to SQLite database %q: %w", dbFilePath, pingErr), sqliteDB.Close())
 	}
-	log.WithField("db_file", dbFilePath).Debug("Opened SQLite database")
+	logctx.From(ctx).DebugContext(ctx, "Opened SQLite database", slog.String("db_file", dbFilePath))
 
 	return sqliteDB, nil
 }
@@ -81,7 +79,7 @@ func checkSupportedBelegManagerDBVersion(ctx context.Context, db *sqlx.DB) error
 	if queryErr := db.QueryRowContext(ctx, sseBelMngrDBVersionQuery).Scan(&v); queryErr != nil {
 		return fmt.Errorf("failed to read BelegManager database version: %w", queryErr)
 	}
-	log.Tracef("BelegManager database schema version: %d", v)
+	logctx.From(ctx).Log(ctx, logctx.LevelTrace, "Read BelegManager database schema version", slog.Int("version", v))
 
 	if v != belMngrSupportedDBVersion {
 		return fmt.Errorf("%w: %d, supported: %d", ErrUnsupportedDBVersion, v, belMngrSupportedDBVersion)
@@ -102,12 +100,6 @@ func checkPresupposedTables(ctx context.Context, db *sqlx.DB) error {
 	return nil
 }
 
-func CloseDB(db *sqlx.DB) {
-	if err := db.Close(); err != nil {
-		log.WithError(err).Debug("Failed to close database")
-	}
-}
-
 // BackupBelegManagerDB writes a consistent snapshot of the opened database next to dbFilePath
 // (`BelegManager-schultedevbackup-YYYYMMDDhhmmss.db4`) using `VACUUM INTO` and returns the backup's path.
 func BackupBelegManagerDB(ctx context.Context, db *sqlx.DB, dbFilePath string) (string, error) {
@@ -122,8 +114,6 @@ func BackupBelegManagerDB(ctx context.Context, db *sqlx.DB, dbFilePath string) (
 	if _, vacuumErr := db.ExecContext(ctx, vacuumIntoQuery); vacuumErr != nil {
 		return "", fmt.Errorf("failed to back up BelegManager database to %q: %w", backupPath, vacuumErr)
 	}
-	log.WithField("backup_file", backupPath).Debug("Backed up BelegManager database")
-
 	return backupPath, nil
 }
 
@@ -133,7 +123,7 @@ func quoteSQLiteStringLiteral(s string) string {
 
 // PruneBelegManagerBackups deletes the oldest backups of dbFilePath so that at most keep backups remain.
 // keep <= 0 keeps all backups. Only files matching the backup naming pattern with a valid timestamp are considered.
-func PruneBelegManagerBackups(dbFilePath string, keep int) error {
+func PruneBelegManagerBackups(ctx context.Context, dbFilePath string, keep int) error {
 	if keep <= 0 {
 		return nil
 	}
@@ -154,7 +144,7 @@ func PruneBelegManagerBackups(dbFilePath string, keep int) error {
 			removeErrs = append(removeErrs, fmt.Errorf("failed to remove old backup: %w", removeErr))
 			continue
 		}
-		log.WithField("backup_file", backupPath).Debug("Removed old backup")
+		logctx.From(ctx).DebugContext(ctx, "Removed old backup", slog.String("backup_file", backupPath))
 	}
 
 	return errors.Join(removeErrs...)

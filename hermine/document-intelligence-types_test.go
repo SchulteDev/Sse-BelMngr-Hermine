@@ -257,7 +257,7 @@ func Test_truncateRunes(t *testing.T) {
 	}
 }
 
-func Test_diDocument_getContentFieldCommaSeperated(t *testing.T) {
+func Test_diDocument_getContentFieldCommaSeparated(t *testing.T) {
 	tests := []struct {
 		name           string
 		documentFields map[string]diDocumentField
@@ -309,7 +309,7 @@ func Test_diDocument_getContentFieldCommaSeperated(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			diDoc := diDocument{Fields: tt.documentFields}
-			require.Equal(t, tt.expectedOutput, diDoc.getContentFieldCommaSeperated(tt.fieldName))
+			require.Equal(t, tt.expectedOutput, diDoc.getContentFieldCommaSeparated(tt.fieldName))
 		})
 	}
 }
