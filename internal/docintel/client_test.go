@@ -3,9 +3,11 @@ package docintel
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -605,4 +607,127 @@ func Test_truncateBody(t *testing.T) {
 	assert.Equal(t, atLimit+"...", truncateBody([]byte(atLimit+"b")))
 	// A multi-byte rune cut at the limit is dropped instead of leaving invalid UTF-8.
 	assert.Equal(t, atLimit[1:]+"...", truncateBody([]byte(atLimit[1:]+"ä")))
+}
+
+func TestClient_permanentTransportErrorsAreNotRetried(t *testing.T) {
+	t.Run("untrusted certificate", func(t *testing.T) {
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusAccepted)
+		}))
+		server.Config.ErrorLog = slog.NewLogLogger(slog.DiscardHandler, slog.LevelError) // the failing handshake
+		server.StartTLS()
+		t.Cleanup(server.Close)
+		client := newTestClient(server.URL)
+		sleeps := recordSleeps(client)
+
+		_, err := analyzeTestInvoice(t, client)
+
+		_, isCertErr := errors.AsType[*tls.CertificateVerificationError](err)
+		assert.True(t, isCertErr, "error %v must be a certificate error", err)
+		assert.Empty(t, *sleeps)
+	})
+
+	t.Run("unknown host", func(t *testing.T) {
+		client := newTestClient("https://di.invalid")
+		sleeps := recordSleeps(client)
+		client.hc.Transport = roundTripperFunc(func(*http.Request) (*http.Response, error) {
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: "di.invalid", IsNotFound: true}}
+		})
+
+		_, err := analyzeTestInvoice(t, client)
+
+		require.ErrorContains(t, err, "HTTP POST request failed")
+		require.ErrorContains(t, err, "lookup di.invalid: no such host")
+		assert.Empty(t, *sleeps)
+	})
+
+	t.Run("unsupported scheme", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Operation-Location", "ftp://di.example"+testOperationPath)
+			w.WriteHeader(http.StatusAccepted)
+		}))
+		t.Cleanup(server.Close)
+		client := newTestClient(server.URL)
+		sleeps := recordSleeps(client)
+
+		_, err := analyzeTestInvoice(t, client)
+
+		require.ErrorContains(t, err, "HTTP GET request failed")
+		require.ErrorContains(t, err, `unsupported protocol scheme "ftp"`)
+		assert.Empty(t, *sleeps)
+	})
+}
+
+func TestClient_temporaryDNSErrorIsRetried(t *testing.T) {
+	fake := &fakeDIServer{t: t, pollReplies: []fakeReply{{status: http.StatusOK, body: testSucceededBodyJSON}}}
+	client := newTestClient(fake.start().URL)
+	sleeps := recordSleeps(client)
+	failures := 1
+	client.hc.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		if failures > 0 {
+			failures--
+			return nil, &net.DNSError{Err: "server misbehaving", Name: "di.example", IsTemporary: true}
+		}
+		return http.DefaultTransport.RoundTrip(req)
+	})
+
+	_, err := analyzeTestInvoice(t, client)
+
+	require.NoError(t, err)
+	assert.Len(t, *sleeps, 1)
+}
+
+func TestClient_deadlineErrorIncludesLastAttempt(t *testing.T) {
+	tests := []struct {
+		name      string
+		transport http.RoundTripper
+		want      string
+	}{
+		{
+			name: "retryable status",
+			transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: io.NopCloser(strings.NewReader("busy"))}, nil
+			}),
+			want: "(last attempt: HTTP status 503: busy)",
+		},
+		{
+			name: "transport error",
+			transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return nil, errors.New("connection refused")
+			}),
+			want: `: connection refused)`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newTestClient("http://di.example")
+			client.timeout = 50 * time.Millisecond
+			client.hc.Transport = tt.transport
+
+			_, err := analyzeTestInvoice(t, client)
+
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+			require.ErrorContains(t, err, "did not complete within 50ms")
+			require.ErrorContains(t, err, "(last attempt: ")
+			require.ErrorContains(t, err, tt.want)
+		})
+	}
+}
+
+func TestClient_logsRetriesAsWarning(t *testing.T) {
+	fake := &fakeDIServer{
+		t:              t,
+		analyzeReplies: []fakeReply{{status: http.StatusServiceUnavailable, body: "busy"}},
+		pollReplies:    []fakeReply{{status: http.StatusOK, body: testSucceededBodyJSON}},
+	}
+	client := newTestClient(fake.start().URL)
+	recordSleeps(client)
+	var logs bytes.Buffer
+	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
+
+	_, err := client.Analyze(ctx, filepath.Join(testDataDirectoryName, invoiceExampleFileName))
+
+	require.NoError(t, err)
+	assert.Contains(t, logs.String(), `level=WARN msg="HTTP request failed, retrying" method=POST`)
+	assert.Contains(t, logs.String(), `error="HTTP status 503: busy"`)
 }

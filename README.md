@@ -140,7 +140,8 @@ KEEP_BACKUPS=20
 5. Skips files that were already imported unchanged (see [Re-Imports](#re-imports)), without
    calling Azure.
 6. Analyzes the other files, at most `--concurrency` at a time. Temporary failures (network,
-   throttling, server errors) are retried until `--di-timeout` for that file is reached.
+   throttling, server errors) are retried, each with a warning, until `--di-timeout` for that file
+   is reached.
 7. Imports each invoice in its own transaction. If it fails, it is rolled back, including the file
    copied into the data directory; the other files continue.
 8. Writes the [CSV import log](#csv-import-log) into the data directory.
@@ -205,7 +206,8 @@ which is also logged as a warning.
 | 2         | The run completed, but documents failed (analysis, not an invoice, further invoices, database)   |
 
 - **Exit code 2**: check the warnings and the `Status`/`Error` columns of the CSV log. A wrong key
-  (HTTP 401) fails every file; an unreachable endpoint is retried until `--di-timeout`.
+  (HTTP 401), an unknown host or an untrusted certificate fails every file at once; an unreachable
+  endpoint is retried until `--di-timeout`, and the error names the last attempt's failure.
 - **Undo a run**: close BelegManager, replace `BelegManager.db4` with the backup taken at the start
   of the run and remove the files the run copied into the data directory.
 - **Anything else**: open an [issue](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues)

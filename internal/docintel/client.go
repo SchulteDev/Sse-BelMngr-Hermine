@@ -4,12 +4,14 @@ package docintel
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -248,8 +250,10 @@ func evaluatePollResponse(ctx context.Context, resp *response) (*analysisStatus,
 
 // doWithRetry sends the request created by newRequest until the response is not retryable. Transport errors,
 // 408, 429 and 5xx responses are retried with exponential backoff and jitter, honoring a Retry-After header.
-// Other 4xx responses are returned as *HTTPError. Retrying ends when ctx is done.
+// Other 4xx responses are returned as *HTTPError, permanent transport errors (see isPermanent) as they are.
+// Retrying ends when ctx is done; the error then includes the error of the last attempt.
 func (c *Client) doWithRetry(ctx context.Context, newRequest func(ctx context.Context) (*http.Request, error)) (*response, error) {
+	var lastErr error
 	for attempt := 0; ; attempt++ {
 		req, newRequestErr := newRequest(ctx)
 		if newRequestErr != nil {
@@ -260,30 +264,53 @@ func (c *Client) doWithRetry(ctx context.Context, newRequest func(ctx context.Co
 		resp, doErr := c.do(req)
 		var delay time.Duration
 		switch {
+		case doErr != nil && ctx.Err() != nil:
+			return nil, withLastAttempt(fmt.Errorf("HTTP %s request: %w", req.Method, ctx.Err()), lastErr)
+		case doErr != nil && isPermanent(doErr):
+			return nil, fmt.Errorf("HTTP %s request failed: %w", req.Method, doErr)
 		case doErr != nil:
-			if ctx.Err() != nil {
-				return nil, fmt.Errorf("HTTP %s request: %w", req.Method, ctx.Err())
-			}
+			lastErr = doErr
 			delay = c.backoff(attempt)
-			logctx.From(ctx).DebugContext(ctx, "HTTP request failed, retrying",
-				slog.String("method", req.Method), slog.Duration("delay", delay), slog.Any("error", doErr))
 		case isRetryableHTTPStatus(resp.statusCode):
+			lastErr = fmt.Errorf("HTTP status %d: %s", resp.statusCode, truncateBody(resp.body))
 			delay = c.backoff(attempt)
 			if retryAfter, ok := parseRetryAfter(resp.header); ok {
 				delay = withJitter(retryAfter)
 			}
-			logctx.From(ctx).DebugContext(ctx, "HTTP request returned retryable status, retrying",
-				slog.String("method", req.Method), slog.Int("status", resp.statusCode), slog.Duration("delay", delay))
 		case resp.statusCode >= http.StatusBadRequest:
 			return nil, &HTTPError{StatusCode: resp.statusCode, Body: truncateBody(resp.body)}
 		default:
 			return resp, nil
 		}
 
+		logctx.From(ctx).WarnContext(ctx, "HTTP request failed, retrying",
+			slog.String("method", req.Method), slog.Duration("delay", delay), slog.Any("error", lastErr))
 		if sleepErr := c.sleep(ctx, delay); sleepErr != nil {
-			return nil, sleepErr
+			return nil, withLastAttempt(sleepErr, lastErr)
 		}
 	}
+}
+
+// withLastAttempt adds lastErr, the error of the last attempt before retrying ended with err, to err.
+func withLastAttempt(err, lastErr error) error {
+	if lastErr == nil {
+		return err
+	}
+
+	return fmt.Errorf("%w (last attempt: %w)", err, lastErr)
+}
+
+// isPermanent reports whether the transport error err will not go away by retrying: an untrusted or invalid
+// server certificate, an unknown host or an unsupported URL scheme.
+func isPermanent(err error) bool {
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+		return true
+	}
+	if dnsErr, ok := errors.AsType[*net.DNSError](err); ok && dnsErr.IsNotFound {
+		return true
+	}
+	// net/http has no error type for it.
+	return strings.Contains(err.Error(), "unsupported protocol scheme")
 }
 
 func (c *Client) do(req *http.Request) (*response, error) {
