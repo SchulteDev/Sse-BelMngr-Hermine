@@ -88,8 +88,9 @@ time=09:55:23 level=INFO msg="New Beleg created" file=/home/max/Dokumente/Rechnu
 ## Configuration
 
 Every flag can also be set with an environment variable named like the flag, upper-cased and with
-`-` replaced by `_`. `<Documents>` is the Documents known folder on Windows, the XDG documents
-directory on Linux and `~/Documents` on macOS; `--help` shows the resolved paths.
+`-` replaced by `_`. `<Documents>` is the Documents known folder on Windows; on Linux and macOS it
+is `XDG_DOCUMENTS_DIR` or the entry in `user-dirs.dirs`, else `~/Documents`. `--help` shows the
+resolved paths.
 
 | Flag (short)                        | Environment variable           | Default                                         | Description                                                            |
 |-------------------------------------|--------------------------------|-------------------------------------------------|------------------------------------------------------------------------|
