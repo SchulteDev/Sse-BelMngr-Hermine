@@ -42,7 +42,8 @@ jobs:
           # compiled with an older Go and then refuse to lint a newer module.
           install-mode: goinstall
 
-  test:
+  unit-tests:
+    name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -101,8 +102,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # Single required status check "test" (branch protection) over all matrix legs.
+  test:
+    if: ${{ always() }}
+    needs: unit-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: All test jobs passed
+        env:
+          RESULT: ${{ needs.unit-tests.result }}
+        run: |
+          echo "unit-tests: ${RESULT}"
+          [ "$RESULT" = "success" ]
+
   sonar:
-    needs: test
+    needs: unit-tests
     # Secrets are not available to pull requests from forks.
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
