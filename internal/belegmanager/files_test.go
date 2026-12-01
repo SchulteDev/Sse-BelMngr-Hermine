@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func Test_copyFileIntoDirectory_copyOneFile(t *testing.T) {
+func Test_copyFileIntoRoot_copyOneFile(t *testing.T) {
 	fileToCopy, createErr := os.CreateTemp(t.TempDir(), "testfile1.txt")
 	require.NoError(t, createErr)
 	t.Cleanup(func() {
@@ -22,7 +22,7 @@ func Test_copyFileIntoDirectory_copyOneFile(t *testing.T) {
 	require.NoError(t, fileToCopyCloseErr)
 
 	targetDirectory := t.TempDir()
-	createdFile, createCopyErr := copyFileIntoDirectory(t.Context(), fileToCopy.Name(), targetDirectory, time.Now())
+	createdFile, createCopyErr := copyFileIntoRoot(t.Context(), fileToCopy.Name(), openRoot(t, targetDirectory), time.Now())
 	require.NoError(t, createCopyErr)
 	require.NotNil(t, createdFile)
 
@@ -32,7 +32,7 @@ func Test_copyFileIntoDirectory_copyOneFile(t *testing.T) {
 	assert.Equal(t, filepath.Base(fileToCopy.Name()), dirEntries[0].Name())
 }
 
-func Test_copyFileIntoDirectory_targetAlreadyPresent(t *testing.T) {
+func Test_copyFileIntoRoot_targetAlreadyPresent(t *testing.T) {
 	fileToCopy, createErr := os.CreateTemp(t.TempDir(), "testfile2.txt")
 	require.NoError(t, createErr)
 	fileToCopyName := fileToCopy.Name()
@@ -58,7 +58,7 @@ func Test_copyFileIntoDirectory_targetAlreadyPresent(t *testing.T) {
 	emptyFileCloseErr := emptyFile.Close()
 	require.NoError(t, emptyFileCloseErr)
 
-	createdFile, createCopyErr := copyFileIntoDirectory(t.Context(), fileToCopyName, targetDirectory, time.Now())
+	createdFile, createCopyErr := copyFileIntoRoot(t.Context(), fileToCopyName, openRoot(t, targetDirectory), time.Now())
 	require.NoError(t, createCopyErr)
 	require.NotNil(t, createdFile)
 
@@ -66,4 +66,25 @@ func Test_copyFileIntoDirectory_targetAlreadyPresent(t *testing.T) {
 	require.NoError(t, readDirErr)
 	require.Len(t, dirEntries, 2)
 	assert.Equal(t, fileToCopyBaseName, dirEntries[0].Name())
+}
+
+func Test_copyFileIntoRoot_missingSource(t *testing.T) {
+	targetDirectory := t.TempDir()
+
+	_, err := copyFileIntoRoot(t.Context(), filepath.Join(t.TempDir(), "missing.pdf"), openRoot(t, targetDirectory), time.Now())
+
+	require.ErrorIs(t, err, os.ErrNotExist)
+	dirEntries, readDirErr := os.ReadDir(targetDirectory)
+	require.NoError(t, readDirErr)
+	assert.Empty(t, dirEntries)
+}
+
+func openRoot(t *testing.T, dir string) *os.Root {
+	t.Helper()
+
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, root.Close()) })
+
+	return root
 }

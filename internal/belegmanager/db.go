@@ -41,7 +41,9 @@ var (
 
 // Store gives access to a BelegManager data directory and its database.
 type Store struct {
-	db      *sqlx.DB
+	db *sqlx.DB
+	// root confines the writes of copied files and the removal of backups to the data directory.
+	root    *os.Root
 	dataDir string
 	dbPath  string
 	// now is the clock used for timestamps and generated file names; tests may replace it.
@@ -67,12 +69,17 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		return nil, errors.Join(tablesErr, db.Close())
 	}
 
-	return &Store{db: db, dataDir: dataDir, dbPath: dbPath, now: time.Now}, nil
+	root, rootErr := os.OpenRoot(dataDir)
+	if rootErr != nil {
+		return nil, errors.Join(fmt.Errorf("failed to open BelegManager data directory: %w", rootErr), db.Close())
+	}
+
+	return &Store{db: db, root: root, dataDir: dataDir, dbPath: dbPath, now: time.Now}, nil
 }
 
-// Close closes the database.
+// Close closes the database and the data directory.
 func (s *Store) Close() error {
-	return s.db.Close()
+	return errors.Join(s.db.Close(), s.root.Close())
 }
 
 // DataDir returns the BelegManager data directory.

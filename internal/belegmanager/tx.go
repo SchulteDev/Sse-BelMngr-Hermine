@@ -17,10 +17,11 @@ import (
 // Tx is a database transaction for importing documents. Files copied into the data directory within the
 // transaction are removed again when it is rolled back. A Tx must not be used concurrently.
 type Tx struct {
-	tx          *sqlx.Tx
-	repo        *repository
-	dataDir     string
-	now         func() time.Time
+	tx   *sqlx.Tx
+	repo *repository
+	root *os.Root
+	now  func() time.Time
+	// copiedFiles are the names of the files copied into root.
 	copiedFiles []string
 	committed   bool
 }
@@ -32,7 +33,7 @@ func (s *Store) Begin(ctx context.Context) (*Tx, error) {
 		return nil, fmt.Errorf("failed to begin database transaction: %w", err)
 	}
 
-	return &Tx{tx: tx, repo: newRepository(tx, s.now), dataDir: s.dataDir, now: s.now}, nil
+	return &Tx{tx: tx, repo: newRepository(tx, s.now), root: s.root, now: s.now}, nil
 }
 
 // Commit commits the transaction.
@@ -57,7 +58,7 @@ func (t *Tx) Rollback() error {
 		errs = append(errs, fmt.Errorf("failed to roll back transaction: %w", err))
 	}
 	for _, copiedFile := range t.copiedFiles {
-		if err := os.Remove(copiedFile); err != nil {
+		if err := t.root.Remove(copiedFile); err != nil {
 			errs = append(errs, fmt.Errorf("failed to remove copied file: %w", err))
 		}
 	}
@@ -77,10 +78,9 @@ func (t *Tx) CreateOrUpdateBeleg(ctx context.Context, filePath string, data Bele
 	}
 
 	fileBaseName := filepath.Base(filePath)
-	existingFilePath := filepath.Join(t.dataDir, fileBaseName)
-	existingFileInfo, existingStatErr := os.Stat(existingFilePath)
+	existingFileInfo, existingStatErr := t.root.Stat(fileBaseName)
 	if existingStatErr != nil && !errors.Is(existingStatErr, os.ErrNotExist) {
-		return nil, fmt.Errorf("failed to check for file %s: %w", existingFilePath, existingStatErr)
+		return nil, fmt.Errorf("failed to check for file %s in the data directory: %w", fileBaseName, existingStatErr)
 	}
 
 	assets, findAssetErr := t.repo.findAssetsByInternalPath(ctx, fileBaseName)
@@ -101,11 +101,11 @@ func (t *Tx) LinkCategory(ctx context.Context, categoryName string, beleg *Beleg
 }
 
 func (t *Tx) createBelegWithLinkedAsset(ctx context.Context, filePath string, data BelegData) (*Beleg, error) {
-	internalPath, copyErr := copyFileIntoDirectory(ctx, filePath, t.dataDir, t.now())
+	internalPath, copyErr := copyFileIntoRoot(ctx, filePath, t.root, t.now())
 	if copyErr != nil {
 		return nil, copyErr
 	}
-	t.copiedFiles = append(t.copiedFiles, filepath.Join(t.dataDir, internalPath))
+	t.copiedFiles = append(t.copiedFiles, internalPath)
 
 	newAsset, createAssetErr := t.repo.createAsset(ctx, filepath.Base(filePath), internalPath)
 	if createAssetErr != nil {

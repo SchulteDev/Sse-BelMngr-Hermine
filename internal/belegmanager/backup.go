@@ -55,12 +55,11 @@ func (s *Store) PruneBackups(ctx context.Context, keep int) error {
 
 	var removeErrs []error
 	for _, backup := range backups[:len(backups)-keep] {
-		backupPath := filepath.Join(filepath.Dir(s.dbPath), backup.name)
-		if removeErr := os.Remove(backupPath); removeErr != nil {
+		if removeErr := s.root.Remove(backup.name); removeErr != nil {
 			removeErrs = append(removeErrs, fmt.Errorf("failed to remove old backup: %w", removeErr))
 			continue
 		}
-		logctx.From(ctx).DebugContext(ctx, "Removed old backup", slog.String("backup_file", backupPath))
+		logctx.From(ctx).DebugContext(ctx, "Removed old backup", slog.String("backup_file", filepath.Join(s.dataDir, backup.name)))
 	}
 
 	return errors.Join(removeErrs...)

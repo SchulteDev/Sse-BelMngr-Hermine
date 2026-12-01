@@ -13,33 +13,31 @@ import (
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
-// copyFileIntoDirectory copies filePath into directoryPath and returns the name of the copy. If a file with
+// copyFileIntoRoot copies filePath into the directory root and returns the name of the copy. If a file with
 // the same name already exists there, the timestamp now is appended to the name of the copy.
-func copyFileIntoDirectory(ctx context.Context, filePath, directoryPath string, now time.Time) (string, error) {
+func copyFileIntoRoot(ctx context.Context, filePath string, root *os.Root, now time.Time) (string, error) {
 	logger := logctx.From(ctx)
 	fileName := filepath.Base(filePath)
-	targetFilePath := filepath.Join(directoryPath, fileName)
-	copyErr := copyFileToTargetIfTargetDoesNotExist(filePath, targetFilePath)
+	copyErr := copyFileToRoot(filePath, root, fileName)
 	if errors.Is(copyErr, os.ErrExist) {
 		fileExt := filepath.Ext(fileName)
 		fileNameWithTimeSuffix := fmt.Sprintf("%s_%s%s", fileName[:len(fileName)-len(fileExt)], now.Format(flatDateTime), fileExt)
 		logger.DebugContext(ctx, "File already exists, copying with time suffix",
-			slog.String("existing", targetFilePath), slog.String("target", fileNameWithTimeSuffix))
+			slog.String("existing", fileName), slog.String("target", fileNameWithTimeSuffix))
 		fileName = fileNameWithTimeSuffix
-		targetFilePath = filepath.Join(directoryPath, fileName)
-		copyErr = copyFileToTargetIfTargetDoesNotExist(filePath, targetFilePath)
+		copyErr = copyFileToRoot(filePath, root, fileName)
 	}
 	if copyErr != nil {
-		return "", fmt.Errorf("failed to copy %s into %s: %w", filePath, directoryPath, copyErr)
+		return "", fmt.Errorf("failed to copy %s into %s: %w", filePath, root.Name(), copyErr)
 	}
 
-	logger.DebugContext(ctx, "Copied file", slog.String("source", filePath), slog.String("target", targetFilePath))
+	logger.DebugContext(ctx, "Copied file", slog.String("source", filePath), slog.String("target", filepath.Join(root.Name(), fileName)))
 	return fileName, nil
 }
 
-// copyFileToTargetIfTargetDoesNotExist copies filePath to targetPath with the same permissions. It returns an
-// error matching os.ErrExist if targetPath already exists.
-func copyFileToTargetIfTargetDoesNotExist(filePath, targetPath string) (err error) {
+// copyFileToRoot copies filePath to name within root with the same permissions. It returns an error matching
+// os.ErrExist if name already exists; a partially written copy is removed again.
+func copyFileToRoot(filePath string, root *os.Root, name string) (err error) {
 	sourceFile, err := os.Open(filePath)
 	if err != nil {
 		return err
@@ -51,22 +49,21 @@ func copyFileToTargetIfTargetDoesNotExist(filePath, targetPath string) (err erro
 		return err
 	}
 
-	if _, targetStatErr := os.Stat(targetPath); targetStatErr == nil {
-		return fmt.Errorf("target file %s: %w", targetPath, os.ErrExist)
-	} else if !errors.Is(targetStatErr, os.ErrNotExist) {
-		return targetStatErr
-	}
-
-	destinationFile, err := os.Create(targetPath)
+	destinationFile, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, sourceInfo.Mode().Perm())
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, destinationFile.Close()) }()
+	defer func() {
+		err = errors.Join(err, destinationFile.Close())
+		if err != nil {
+			err = errors.Join(err, root.Remove(name))
+		}
+	}()
 
 	if _, err := io.Copy(destinationFile, sourceFile); err != nil {
 		return err
 	}
-	if err := os.Chmod(targetPath, sourceInfo.Mode()); err != nil {
+	if err := root.Chmod(name, sourceInfo.Mode()); err != nil {
 		return err
 	}
 
