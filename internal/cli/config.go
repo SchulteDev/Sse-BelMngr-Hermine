@@ -128,6 +128,11 @@ func newViper() *viper.Viper {
 func bindFlags(v *viper.Viper, flags *pflag.FlagSet) error {
 	var errs []error
 	flags.VisitAll(func(f *pflag.Flag) {
+		if f.Name == flagConfig {
+			// The config file is read before binding; a CONFIG environment variable (a very generic name)
+			// or a "config" key in the file would only change the reported path, not what was read.
+			return
+		}
 		if err := v.BindPFlag(f.Name, f); err != nil {
 			errs = append(errs, fmt.Errorf("failed to bind flag %q: %w", f.Name, err))
 			return

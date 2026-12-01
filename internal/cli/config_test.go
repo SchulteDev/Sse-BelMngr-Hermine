@@ -204,3 +204,15 @@ func Test_loadDotEnv_setsEnvironment(t *testing.T) {
 	require.NoError(t, loadDotEnv())
 	assert.Equal(t, "from-dotenv", os.Getenv("HERMINE_TEST_DOTENV"))
 }
+
+func TestConfig_configEnvironmentVariableIsIgnored(t *testing.T) {
+	dataDir := isolateEnvironment(t)
+	t.Setenv("CONFIG", writeConfigFile(t, "di-key: key-from-file\n"))
+
+	cfg, err := executeForConfig(t, "--di-key", "key", "--di-endpoint", "https://flag.example",
+		"--beleg-manager-data-directory", dataDir)
+
+	require.NoError(t, err)
+	assert.Empty(t, cfg.ConfigFile, "CONFIG must not pretend a config file was used")
+	assert.Equal(t, "key", cfg.DIKey)
+}
