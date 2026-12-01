@@ -94,6 +94,8 @@ sequenceDiagram
 
 - The other column values (`docType`, sync flags, …) are in the insert queries in
   `internal/belegmanager/repository.go`.
+- BelegManager can leave a category's `name` NULL. Hermine reads categories only by name or by the UUID
+  it just wrote, never all of them, so such a row cannot reach a Go `string`.
 - UUIDs are stored with braces: `{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}`.
 - Timestamps (`docDate`, `timestampCreated`) are written in **local time** with a literal `Z`
   (`bmDocRFC3339Milli`); whether BelegManager does the same is not confirmed.
