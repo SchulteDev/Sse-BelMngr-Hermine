@@ -20,28 +20,33 @@ export PATH=$HOME/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.4.linux-amd64/bi
 The `Makefile` is the single entry point (`make help` lists targets); CI runs the same targets.
 
 ```bash
-make check     # everything below except mutation: fmt-check lint vet test cover tidy-check
-               # fix-check deadcode cross policy-check vuln
-make quick     # build, vet, lint, tests (no race/coverage) – what the Stop hook runs
-make fmt       # golangci-lint fmt: gofumpt + goimports (local prefix = module path)
-make mutation  # gremlins, slow (~1 min); thresholds in .gremlins.yaml
-make fuzz      # every Fuzz* target for FUZZTIME (default 10s)
+make check     # definition of done (everything except mutation)
+make quick     # build, vet, lint, tests – what the Stop hook runs
+make mutation  # gremlins, slow (~1 min)
+make sonar     # SonarQube Cloud result for the branch (PR=<n>: pull request), after CI ran
 go test -race -run 'TestImporter_Run_belegManager' ./internal/importer   # single test
 ```
 
 Tools installed with a non-matching Go refuse this module ("built with go1.26"); `make tools`
-installs golangci-lint, govulncheck and gremlins in the pinned versions with the go.mod Go.
+installs them in the pinned versions with the go.mod Go.
 
 ## Definition of done
 
-- `make check` passes (coverage and mutation thresholds: `.testcoverage.yml`, `.gremlins.yaml`;
-  `make mutation` is a separate CI job). Never lower a threshold or add an exclusion to get green;
-  write tests.
-- Claude Code hooks (`.claude/hooks/`): every edited `.go` file is formatted automatically; Bash
-  commands touching `BelegManager-Daten` or running the CLI without
-  `--beleg-manager-data-directory` are blocked; when Go files differ from HEAD, stopping runs
-  `make quick` and you must fix what fails. Git hooks (`make hooks`) check formatting of staged
-  Go files and Conventional Commit subjects.
+- `make check` passes. Thresholds (`.testcoverage.yml`, `.gremlins.yaml`) only go up: never
+  lower one or add an exclusion to get green; write tests.
+- Hooks (`.claude/hooks/`, tested by `make test-hooks`) report lint/vet findings after each Go
+  edit, block Bash commands that could touch real data, and run `make quick` before you stop:
+  fix what they report. After a push, run `make sonar` once CI has finished.
+- Engineering philosophy (guard what you fix, YAGNI, comments, docs): `CONTRIBUTING.md`,
+  section "Engineering Philosophy".
+
+## Code navigation (gopls)
+
+- Symbols (definition, references, hover, call hierarchy, workspace symbols, renames): use the
+  LSP tool (gopls). Text in comments, strings and config: Grep.
+- findReferences finds, Grep proves: never delete a symbol as unused on an LSP result alone.
+- A broken or missing LSP is a finding: say so instead of silently falling back.
+- Subagents do not inherit this section: repeat it in their brief.
 
 `TestClient_Analyze_live` (internal/docintel) calls real Azure and is skipped unless `DI_ENDPOINT`
 and `DI_KEY` are set in the environment (the test does not read `.env`).

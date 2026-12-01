@@ -9,17 +9,17 @@ please open an issue first. How the code is organized is described in
 - **Go** in the version from [`go.mod`](go.mod). Any Go ≥ 1.21 with `GOTOOLCHAIN=auto` (the
   default) downloads it automatically; `go version` inside the repository shows the active one.
 - **GNU make** and **bash** (on Windows: Git Bash).
-- **golangci-lint v2**, **govulncheck** and **gremlins** in the versions pinned in the `Makefile`.
-  `make tools` installs them, built with the module's Go (a golangci-lint built with an older Go
-  refuses to lint a newer module).
+- **python3** for `make sonar`, `make test-hooks` and the Claude Code hooks.
+- The tools from `make tools` (see below), built with the module's Go: a golangci-lint built with
+  an older Go refuses this module.
 
 ## Commands
 
 ```shell
 make help                                         # list all targets
-make check                                        # all quality gates except mutation testing
+make check                                        # definition of done
 make fmt                                          # format (gofumpt, goimports)
-make hooks                                        # enable the git hooks in .githooks
+make sonar                                        # SonarQube Cloud findings, after CI ran
 go run . --help                                   # run the CLI
 go test -run TestImporter_Run_belegManager ./internal/importer   # a single test
 go test -fuzz=FuzzParseVATRate ./internal/docintel             # fuzzing (stop with Ctrl-C or -fuzztime=30s)
@@ -39,68 +39,85 @@ When you run the binary yourself, always pass `--beleg-manager-data-directory` p
   unless `DI_ENDPOINT` and `DI_KEY` are set in the environment (each run is billed to that
   resource). All other Document Intelligence tests use `httptest`.
 
+## Local Setup (once)
+
+- `make tools`: golangci-lint, govulncheck, gremlins and gopls in the versions pinned in the
+  `Makefile`.
+- `make hooks`: git hooks from `.githooks`. `pre-commit` checks formatting and runs
+  golangci-lint, `commit-msg` enforces Conventional Commits, `pre-push` runs `make check`
+  (plus `make mutation` after `git config hooks.mutation true`; skip once with
+  `git push --no-verify`).
+- Claude Code: run `/plugin install gopls-lsp@claude-plugins-official` (the project enables it;
+  it needs `gopls` on the `PATH`) and approve the project hooks when Claude Code asks. The hooks
+  need `python3`; the LSP reminder also needs `node` and stays silent without it.
+- Optional, SonarQube MCP server for Claude Code (user scope, read-only, so no token lands in the
+  repository; the token is a SonarQube Cloud user token):
+
+  ```shell
+  claude mcp add sonarqube --scope user \
+    --env SONARQUBE_TOKEN=<token> --env SONARQUBE_ORG=schultedev \
+    --env SONARQUBE_TOOLSETS=analysis,issues,quality-gates,measures --env SONARQUBE_READ_ONLY=true \
+    -- docker run --init --pull=always -i --rm -e SONARQUBE_TOKEN -e SONARQUBE_ORG \
+       -e SONARQUBE_TOOLSETS -e SONARQUBE_READ_ONLY sonarsource/sonarqube-mcp
+  ```
+
 ## Commits and Releases
 
-- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
-  (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:`, `build:`, `chore:`, `!` for breaking
-  changes). They drive [release-please](https://github.com/googleapis/release-please): it derives
-  the next version and `CHANGELOG.md` from them. Do not edit `CHANGELOG.md` by hand.
-- Run `make hooks` once: the `pre-commit` hook rejects unformatted staged Go files, the
-  `commit-msg` hook rejects subjects that are not Conventional Commits.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/). They drive
+  [release-please](https://github.com/googleapis/release-please), which derives the next version
+  and `CHANGELOG.md`; do not edit `CHANGELOG.md` by hand.
 
 ## Quality Gates
 
-`make check` must pass before you push; CI runs the same `make` targets.
+- `make check` is the definition of done; `pre-push` runs it and CI runs the same targets
+  (`make help` lists them). `make mutation` is slow and a separate CI job.
+- Thresholds live in `.testcoverage.yml` and `.gremlins.yaml`, lint rules in `.golangci.yml`
+  (a `Sonar go:S…` comment names the SonarQube rule a setting mirrors). Thresholds only go up;
+  to try other values, pass flags, e.g. `make cover COVERFLAGS=--threshold-total=80`.
+- `make sonar` shows SonarQube Cloud's quality gate, issues and hotspots once CI has analysed
+  `main` (`make sonar PR=<number>` for a pull request; the plan analyses no other branches).
+- `make test-hooks` tests the Claude Code hooks (part of `make check`).
 
-| Gate | Target | Threshold / rule |
-|------|--------|------------------|
-| Formatting | `make fmt-check` | `golangci-lint fmt --diff` is empty |
-| Lint | `make lint` | golangci-lint (`.golangci.yml`) clean for the host and `GOOS=windows` |
-| Tests | `make test` | race detector, shuffled order, coverage profile `coverage.out` |
-| Coverage | `make cover` | thresholds in `.testcoverage.yml` |
-| Mutation | `make mutation` | thresholds in `.gremlins.yaml`; slow, not in `check` |
-| Modules | `make tidy-check` | `go mod tidy -diff` is empty |
-| Modernization | `make fix-check` | `go fix -diff` is empty (host and windows) |
-| Dead code | `make deadcode` | `deadcode -test` reports nothing (host and windows) |
-| Cross builds | `make cross` | windows and darwin build, windows test binaries compile |
-| Repository rules | `make policy-check` | no personal paths in tracked files; `ci.yml` keeps the jobs `lint`, `test`, `build` |
-| Vulnerabilities | `make vuln` | govulncheck finds nothing |
+## Agent Sensors (Claude Code)
 
-Lower a threshold only with a reason in the pull request; prefer tests. `make fuzz` runs every
-fuzz target for 10 s (CI does this too). To try a gate with other values without editing the
-config, pass flags, e.g. `make cover COVERFLAGS=--threshold-total=80` or
-`make mutation GREMLINSFLAGS=--threshold-efficacy=80`.
+`.claude/settings.json` wires the hooks in `.claude/hooks/`:
 
-For Claude Code, `.claude/settings.json` adds hooks (`.claude/hooks/`): edited Go files are
-formatted, Bash commands that mention the real data directory or run the CLI without
-`--beleg-manager-data-directory` are blocked, and before Claude stops with changed Go files
-`make quick` (build, vet, lint, tests) must pass. The hooks need `python3` (no `jq`).
+- Bash commands that mention the real data directory, or run the CLI without
+  `--beleg-manager-data-directory`, are blocked.
+- After each edit of a `.go` file: format it, run `go vet` and golangci-lint on its package and
+  hand the findings to Claude.
+- LSP reminders (session start, subagents, Go edits until the first LSP call) to navigate with
+  gopls.
+- After a `git push`: reminder to run `make sonar` once CI has finished.
+- Before Claude stops with changed Go files, `make quick` must pass.
+
+## Engineering Philosophy
+
+- **Pathfinder**: leave the code you touch a bit better than you found it.
+- **YAGNI and KISS**: build what is needed now, in the simplest way. No backward-compatibility
+  shims for a CLI with one data format; delete dead code instead of commenting it out (git keeps
+  the history).
+- **Guard what you fix**: a fixed review or SonarQube finding that can recur gets a guard in the
+  same change: a lint setting (forbidigo, depguard, …) or a test.
+- **Comments**: none by default. Write one only where its absence invites a wrong edit, and say
+  *why* in one line. History belongs in commit messages.
+- **Source stands alone**: code and its comments do not reference `*.md` files.
+- **Documentation**: concise and specific to this repository, describing `main`. Point to the file
+  that holds a value (`Makefile`, `.golangci.yml`, `ci.yml`, …) instead of repeating it.
+- **Nothing repo-specific in agent memory**: facts about this repository go into its docs
+  (`CLAUDE.md`, this file, `docs/`), where every contributor and agent sees them.
 
 ## Continuous Integration
 
-[`ci.yml`](.github/workflows/ci.yml) runs on pushes to any branch, pull requests, manually and
-weekly (Monday 10:00 UTC):
-
-| Job     | What it does                                                                                     |
-|---------|--------------------------------------------------------------------------------------------------|
-| `lint`  | golangci-lint for linux and `GOOS=windows` (pinned version, built with the Go from `go.mod`), `make tidy-check fix-check deadcode`, workflow contract and personal-path checks |
-| `unit-tests` | `go test -shuffle=on` with coverage on Ubuntu (with `-race`) and Windows; JUnit summary via `go tool go-junit-report`; on Ubuntu also `make cover` and `make fuzz` |
-| `test`  | gate job over the `unit-tests` matrix (the required status check)                                |
-| `mutation` | `make mutation` (gremlins); not part of the `test` gate                                       |
-| `sonar` | SonarQube Cloud analysis with the Ubuntu coverage; needs the `SONAR_TOKEN` secret, skipped for forks |
-| `vuln`  | govulncheck                                                                                      |
-| `build` | cross-compiles windows/amd64, windows/arm64, linux/amd64, darwin/arm64 and runs `goreleaser check` |
-
-[`release-please.yml`](.github/workflows/release-please.yml) runs on pushes to `main`: release-please
-maintains the release PR; merging it creates the tag and GitHub release, and the GoReleaser job then
-attaches binaries, checksums, SBOMs and the build provenance attestation
-([ADR 0006](docs/adr/0006-goreleaser-release-please-build-provenance.md)).
-A release PR opened with the default `GITHUB_TOKEN` triggers no workflows and so gets no status
-checks. To get them, create a GitHub App with *Contents* and *Pull requests* read/write
-permission, install it on this repository, and set the repository variable
-`RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY`; the workflow then uses the
-App's token.
-
-Branch protection requires `test`, `lint`, `build` and `SonarCloud Code Analysis`; keep these job
-names. All actions are pinned by commit SHA; Renovate keeps them, the Go modules and the tool
-versions pinned in `ci.yml` and the `Makefile` up to date.
+- [`ci.yml`](.github/workflows/ci.yml) runs the `make` targets on every push, pull request and
+  weekly, plus the SonarQube Cloud analysis (needs the `SONAR_TOKEN` secret; automatic analysis
+  must be off in SonarQube Cloud).
+- Branch protection requires `test`, `lint`, `build` and `SonarCloud Code Analysis`; keep these
+  job names (`make policy-check` guards the first three).
+- [`release-please.yml`](.github/workflows/release-please.yml) maintains the release PR; merging it
+  tags the release, and GoReleaser attaches binaries, checksums, SBOMs and the build provenance
+  attestation ([ADR 0006](docs/adr/0006-goreleaser-release-please-build-provenance.md)).
+- A release PR opened with the default `GITHUB_TOKEN` gets no status checks. To get them, install
+  a GitHub App with *Contents* and *Pull requests* read/write on this repository and set the
+  repository variable `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY`.
+- Actions are pinned by commit SHA; Renovate updates them, the Go modules and the tool versions.
