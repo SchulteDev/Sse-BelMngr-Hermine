@@ -1,7 +1,7 @@
 # Contributing
 
-Issues and pull requests are welcome; for larger changes, open an issue first. How the code works:
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); why: [docs/adr](docs/adr).
+Issues and pull requests are welcome; for larger changes, open an issue first. All docs are listed
+in the [README](README.md#documentation).
 
 ## Setup
 
@@ -93,8 +93,9 @@ test database in a temporary directory, never to real BelegManager data.
 - **Comments**: none by default. Write one only where its absence invites a wrong edit, and say
   *why* in one line. History belongs in commit messages.
 - **Source stands alone**: code and its comments do not reference `*.md` files.
-- **Documentation**: one place per fact, describing `main`. Point to the file that holds a value
-  (`tools/go.mod`, `.golangci.yml`, `ci.yml`, …) instead of repeating it.
+- **Documentation**: concise and specific, one place per fact, describing `main`. Point to the file
+  that holds a value (`tools/go.mod`, `.golangci.yml`, `ci.yml`, …) instead of repeating it. A new
+  doc gets a line in the README's documentation list.
 - **Nothing repo-specific in agent memory**: facts about this repository go into its docs, where
   every contributor and agent sees them.
 

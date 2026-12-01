@@ -65,9 +65,22 @@ sequenceDiagram
 - **One transaction per document:** `Begin` → `CreateBeleg` → `LinkCategory` → `Commit`; `Rollback` also removes the files copied in it, all file writes go through an `os.Root` on the data directory ([ADR 0004](adr/0004-single-writer-and-per-document-transactions.md)).
 - **Re-import detection:** a non-deleted asset of the same name and SHA-256 with a Beleg (even a deleted one) skips the file, an unassigned one gets the new Beleg ([ADR 0005](adr/0005-content-hash-reimport-detection.md)).
 - **One invoice per file:** further invoices fail with `ErrMultipleInvoices`.
-- **Errors are logged once,** at a boundary: per file in `importer.processFile`, fatal ones by Cobra; lower layers wrap with `%w`.
 - **Exit codes:** `errImportFailures` (after the CSV log is written) maps to 2, every other error, Ctrl-C included, to 1.
 - **Cancellation:** Ctrl-C cancels the root context and rolls back the open transaction; after a hard kill a copied file may remain without an asset.
+
+## Logging
+
+`log/slog` through `internal/logctx`; `--log-level` filters, `info` by default.
+
+| Level   | Here                                                                                                   |
+|---------|--------------------------------------------------------------------------------------------------------|
+| `DEBUG` | steps within a file or run: database opened, file copied, analysis submitted and polled, commit       |
+| `INFO`  | what a user follows by default: Beleg created, file skipped as imported, backup and CSV log written   |
+| `WARN`  | the run goes on, something failed: file or document not imported (exit code 2), HTTP retry, cleanup |
+| `ERROR` | never: an error that ends the run is returned to Cobra, which prints it once (exit code 1)            |
+
+- An error is logged once, where it is handled: per file in `importer.processFile`, run-ending ones by
+  Cobra. Lower layers wrap it with `%w` and do not log it.
 
 ## BelegManager Data Model (as Used)
 

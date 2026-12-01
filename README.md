@@ -201,6 +201,18 @@ which is also logged as a warning.
 - **Anything else**: open an [issue](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues)
   (without real invoices or keys). Security issues: see [SECURITY.md](SECURITY.md).
 
+## Documentation
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): setup, commands, tests and test data, quality gates,
+  engineering philosophy, commits and releases
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): packages, run sequence, invariants, logging,
+  BelegManager data model
+- [docs/adr](docs/adr): design decisions and their reasons
+- [SECURITY.md](SECURITY.md): supported versions, reporting a vulnerability, notes for users
+- [CLAUDE.md](CLAUDE.md): rules for Claude Code sessions
+- [TRADEMARK.md](TRADEMARK.md): use of the name Schulte development
+- [CHANGELOG.md](CHANGELOG.md): release history (generated)
+
 ## Disclaimer
 
 This software is in the test phase. No further liability is assumed. Use at your own risk.
@@ -210,5 +222,3 @@ SteuerSparErklärung® or by Microsoft®. Azure® is a trademark of Microsoft Co
 SteuerSparErklärung® and Harry Potter® are trademarks of their respective owners. For the use of the
 name Schulte development see [TRADEMARK.md](TRADEMARK.md). The name "Hermine" is inspired by
 [Hermione Granger](https://en.wikipedia.org/wiki/Hermione_Granger) from the Harry Potter® series.
-
-Contributing: [CONTRIBUTING.md](CONTRIBUTING.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

@@ -7,9 +7,8 @@ into the SQLite database of the desktop app "SteuerSparErklärung BelegManager".
 
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) before the first change of a session: commands, definition of
   done (`go tool mage`), tests and test data, quality gates, engineering philosophy, commits.
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) before changing `internal/`;
-  [`docs/adr/`](docs/adr) before reversing a decision; [`README.md`](README.md) for user-visible
-  behavior.
+- The other docs are indexed in [`README.md`](README.md#documentation): read the matching one before
+  changing that area, the ADRs before reversing a decision.
 
 ## Workflow
 
