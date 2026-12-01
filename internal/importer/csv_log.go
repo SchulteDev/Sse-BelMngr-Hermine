@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -73,13 +74,7 @@ func (r Result) csvLogRow() []string {
 		errorMessage = r.Err.Error()
 	}
 
-	row := make([]string, 0, 1+len(belegColumns)+len(documentColumns)+2) // + Status, Error
-	row = append(row, r.File)
-	row = append(row, belegColumns...)
-	row = append(row, documentColumns...)
-	row = append(row, r.status(), errorMessage)
-
-	return row
+	return slices.Concat([]string{r.File}, belegColumns, documentColumns, []string{r.status(), errorMessage})
 }
 
 // status returns the value of the Status column.

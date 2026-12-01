@@ -12,7 +12,7 @@ import (
 
 const (
 	insertBmDocAssetQuery           = "INSERT OR IGNORE INTO BmDoc_Asset (uuid, name, docType, deleteState, docDate, timestampCreated, sync, needUpSync, needDownSync, targetDocType, ocrState, internalPath, fileSyncState) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
-	selectBmDocAssetByIDQuery       = "SELECT * FROM BmDoc_Asset WHERE id = ?"
+	selectBmDocAssetByUUIDQuery     = "SELECT * FROM BmDoc_Asset WHERE uuid = ?"
 	selectBmDocAssetByFileNameQuery = "SELECT * FROM BmDoc_Asset WHERE name = ? OR internalPath = ? ORDER BY id"
 
 	insertBmDocBelegQuery       = "INSERT OR IGNORE INTO BmDoc_Beleg (uuid, name, docType, deleteState, docDate, timestampCreated, sync, needUpSync, needDownSync, number, amount, netto, vat, comment, belegDate) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
@@ -22,6 +22,7 @@ const (
 
 	insertBmDocCategoryQuery       = "INSERT OR IGNORE INTO BmDoc_Kategorie (uuid, name, docType, deleteState, docDate, timestampCreated, sync, needUpSync, needDownSync) VALUES (?,?,?,?,?,?,?,?,?)"
 	selectBmDocCategoryByNameQuery = "SELECT * FROM BmDoc_Kategorie WHERE name = ?"
+	selectBmDocCategoryByUUIDQuery = "SELECT * FROM BmDoc_Kategorie WHERE uuid = ?"
 
 	insertOrIgnoreBmDocLinkTableQuery     = "INSERT OR IGNORE INTO BmDoc_LinkTable (sourceUuid, targetUuid) VALUES (?,?)"
 	selectBmDocLinkTableBySourceUUIDQuery = "SELECT * FROM BmDoc_LinkTable WHERE sourceUuid = ?"
@@ -85,13 +86,19 @@ func (r *repository) findAssetsByFileName(ctx context.Context, fileName string) 
 	return assets, nil
 }
 
-func (r *repository) createCategory(ctx context.Context, categoryName string) error {
+func (r *repository) createCategory(ctx context.Context, categoryName string) (*Category, error) {
+	bmDocUUID := newBmDocUUID()
 	timestamp := r.timestamp()
-	if _, err := r.q.ExecContext(ctx, insertBmDocCategoryQuery, newBmDocUUID(), categoryName, 1, 0, timestamp, timestamp, 1, 1, 0); err != nil {
-		return fmt.Errorf("failed to insert BmDoc_Kategorie %q: %w", categoryName, err)
+	if _, err := r.q.ExecContext(ctx, insertBmDocCategoryQuery, bmDocUUID, categoryName, 1, 0, timestamp, timestamp, 1, 1, 0); err != nil {
+		return nil, fmt.Errorf("failed to insert BmDoc_Kategorie %q: %w", categoryName, err)
 	}
 
-	return nil
+	category := Category{}
+	if err := r.q.GetContext(ctx, &category, selectBmDocCategoryByUUIDQuery, bmDocUUID); err != nil {
+		return nil, fmt.Errorf("failed to find BmDoc_Kategorie with uuid %s: %w", bmDocUUID, err)
+	}
+
+	return &category, nil
 }
 
 func (r *repository) linkCategoryToBeleg(ctx context.Context, categoryName string, beleg *Beleg) error {
@@ -180,26 +187,17 @@ func (r *repository) findLinkByAssetAsSource(ctx context.Context, asset *Asset) 
 }
 
 func (r *repository) createAsset(ctx context.Context, fileName, internalPath string) (*Asset, error) {
+	bmDocUUID := newBmDocUUID()
 	timestamp := r.timestamp()
-	result, execErr := r.q.ExecContext(ctx, insertBmDocAssetQuery, newBmDocUUID(), fileName, 4, 0, timestamp, timestamp, 1, 1, 0, 3, 0, internalPath, 2)
-	if execErr != nil {
-		return nil, fmt.Errorf("failed to insert BmDoc_Asset %s/%s: %w", fileName, internalPath, execErr)
+	if _, err := r.q.ExecContext(ctx, insertBmDocAssetQuery, bmDocUUID, fileName, 4, 0, timestamp, timestamp, 1, 1, 0, 3, 0, internalPath, 2); err != nil {
+		return nil, fmt.Errorf("failed to insert BmDoc_Asset %s/%s: %w", fileName, internalPath, err)
 	}
 
-	newID, lastInsertIDErr := result.LastInsertId()
-	if lastInsertIDErr != nil {
-		return nil, fmt.Errorf("failed to get ID of new BmDoc_Asset: %w", lastInsertIDErr)
-	}
-	logctx.From(ctx).DebugContext(ctx, "Created new BmDoc_Asset", slog.Int64("bmdoc_asset_id", newID))
-
-	return r.findAssetByID(ctx, newID)
-}
-
-func (r *repository) findAssetByID(ctx context.Context, id int64) (*Asset, error) {
 	asset := Asset{}
-	if err := r.q.GetContext(ctx, &asset, selectBmDocAssetByIDQuery, id); err != nil {
-		return nil, fmt.Errorf("failed to find BmDoc_Asset with id %d: %w", id, err)
+	if err := r.q.GetContext(ctx, &asset, selectBmDocAssetByUUIDQuery, bmDocUUID); err != nil {
+		return nil, fmt.Errorf("failed to find BmDoc_Asset with uuid %s: %w", bmDocUUID, err)
 	}
+	logctx.From(ctx).DebugContext(ctx, "Created new BmDoc_Asset", slog.Any("bmdoc_asset_id", asset.ID))
 
 	return &asset, nil
 }
@@ -210,16 +208,7 @@ func (r *repository) findOrCreateCategory(ctx context.Context, categoryName stri
 		return category, err
 	}
 
-	if err := r.createCategory(ctx, categoryName); err != nil {
-		return nil, err
-	}
-
-	category, err = r.findCategoryByName(ctx, categoryName)
-	if err == nil && category == nil {
-		err = fmt.Errorf("BmDoc_Kategorie %q not found after inserting it", categoryName)
-	}
-
-	return category, err
+	return r.createCategory(ctx, categoryName)
 }
 
 func (r *repository) findCategoryByName(ctx context.Context, categoryName string) (*Category, error) {

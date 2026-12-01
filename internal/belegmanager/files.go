@@ -63,9 +63,7 @@ func copyFileToRoot(filePath string, root *os.Root, name string) (err error) {
 	if _, err := io.Copy(destinationFile, sourceFile); err != nil {
 		return err
 	}
-	if err := root.Chmod(name, sourceInfo.Mode()); err != nil {
-		return err
-	}
 
-	return destinationFile.Sync()
+	// Chmod applies the permissions without the umask that OpenFile is subject to.
+	return errors.Join(destinationFile.Chmod(sourceInfo.Mode()), destinationFile.Sync())
 }

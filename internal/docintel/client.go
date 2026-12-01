@@ -248,7 +248,7 @@ func evaluatePollResponse(ctx context.Context, resp *response) (*analysisStatus,
 
 // doWithRetry sends the request created by newRequest until the response is not retryable. Transport errors,
 // 408, 429 and 5xx responses are retried with exponential backoff and jitter, honoring a Retry-After header.
-// Other 4xx responses are returned as *diHTTPError. Retrying ends when ctx is done.
+// Other 4xx responses are returned as *HTTPError. Retrying ends when ctx is done.
 func (c *Client) doWithRetry(ctx context.Context, newRequest func(ctx context.Context) (*http.Request, error)) (*response, error) {
 	for attempt := 0; ; attempt++ {
 		req, newRequestErr := newRequest(ctx)
@@ -305,25 +305,17 @@ func (c *Client) do(req *http.Request) (*response, error) {
 
 // backoff returns the exponential backoff with jitter for the given 0-based retry attempt.
 func (c *Client) backoff(attempt int) time.Duration {
-	delay := c.pollInterval
+	delay := min(c.pollInterval, c.maxBackoff)
 	for range attempt {
-		if delay >= c.maxBackoff {
-			break
-		}
-		delay *= 2
+		delay = min(delay*2, c.maxBackoff)
 	}
 
-	return withJitter(min(delay, c.maxBackoff))
+	return withJitter(delay)
 }
 
-// withJitter adds a random duration of up to 20 % to d.
+// withJitter adds a random duration of up to 20 % to d, which must not be negative.
 func withJitter(d time.Duration) time.Duration {
-	maxJitter := int64(d) / jitterFractionDivisor
-	if maxJitter <= 0 {
-		return d
-	}
-
-	return d + time.Duration(rand.Int64N(maxJitter+1))
+	return d + time.Duration(rand.Int64N(int64(d)/jitterFractionDivisor+1))
 }
 
 func isRetryableHTTPStatus(statusCode int) bool {

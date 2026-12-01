@@ -49,12 +49,9 @@ func (s *Store) PruneBackups(ctx context.Context, keep int) error {
 	if listErr != nil {
 		return listErr
 	}
-	if len(backups) <= keep {
-		return nil
-	}
 
 	var removeErrs []error
-	for _, backup := range backups[:len(backups)-keep] {
+	for _, backup := range backups[:max(len(backups)-keep, 0)] {
 		if removeErr := s.root.Remove(backup.name); removeErr != nil {
 			removeErrs = append(removeErrs, fmt.Errorf("failed to remove old backup: %w", removeErr))
 			continue
