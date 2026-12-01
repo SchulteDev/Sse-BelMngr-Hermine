@@ -19,8 +19,8 @@ import (
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
-// FindImported returns the Beleg of an asset matching the file, even a deleted one, so that a Beleg the user deleted
-// is not created again; nil if the file is not imported.
+// FindImported returns the Beleg linked to an asset matching the file, even a deleted Beleg, so that one the user
+// deleted is not created again; nil if the file is not imported.
 func (s *Store) FindImported(ctx context.Context, filePath string) (*Beleg, error) {
 	if err := s.lockDB(ctx); err != nil {
 		return nil, err
