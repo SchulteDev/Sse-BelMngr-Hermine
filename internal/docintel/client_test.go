@@ -305,6 +305,11 @@ func Test_parseRetryAfter(t *testing.T) {
 		{value: "-1", ok: false},
 		{value: "soon", ok: false},
 		{value: "Wed, 21 Oct 2015 07:28:00 GMT", expected: 0, ok: true},
+		{value: "60", expected: maxRetryAfter, ok: true},
+		{value: "61", expected: maxRetryAfter, ok: true},
+		{value: "9223372036", expected: maxRetryAfter, ok: true},              // overflowed time.Duration
+		{value: "99999999999999999999999", expected: maxRetryAfter, ok: true}, // overflows uint64
+		{value: time.Now().Add(time.Hour).UTC().Format(http.TimeFormat), expected: maxRetryAfter, ok: true},
 	}
 
 	for _, tt := range tests {
@@ -730,4 +735,38 @@ func TestClient_logsRetriesAsWarning(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, logs.String(), `level=WARN msg="HTTP request failed, retrying" method=POST`)
 	assert.Contains(t, logs.String(), `error="HTTP status 503: busy"`)
+}
+
+func TestClient_retryAfterIsClamped(t *testing.T) {
+	tests := []struct {
+		retryAfter string
+		want       time.Duration
+	}{
+		{retryAfter: "0", want: time.Second}, // the backoff
+		{retryAfter: "1", want: time.Second}, // equal to the backoff
+		{retryAfter: "3", want: 3 * time.Second},
+		{retryAfter: "99999999999", want: maxRetryAfter},
+	}
+	for _, tt := range tests {
+		t.Run(tt.retryAfter, func(t *testing.T) {
+			fake := &fakeDIServer{
+				t:              t,
+				analyzeReplies: []fakeReply{{status: http.StatusTooManyRequests, retryAfter: tt.retryAfter}},
+				pollReplies: []fakeReply{
+					{status: http.StatusOK, body: testRunningBody, retryAfter: tt.retryAfter},
+					{status: http.StatusOK, body: testSucceededBodyJSON},
+				},
+			}
+			client := newTestClient(fake.start().URL)
+			client.pollInterval, client.maxBackoff = time.Second, time.Second
+			sleeps := recordSleeps(client)
+
+			_, err := analyzeTestInvoice(t, client)
+
+			require.NoError(t, err)
+			require.Len(t, *sleeps, 2)
+			assertDelayWithJitter(t, tt.want, (*sleeps)[0])
+			assert.Equal(t, tt.want, (*sleeps)[1], "polling waits without jitter")
+		})
+	}
 }

@@ -34,6 +34,8 @@ const (
 	// responseHeaderTimeout bounds the wait for a response after the request was sent, so that a hung request
 	// is retried. Nothing bounds a single request as a whole: a slow upload must not be cut off.
 	responseHeaderTimeout = 30 * time.Second
+	// maxRetryAfter caps a Retry-After of the server, so that a bogus value cannot stall the run.
+	maxRetryAfter         = time.Minute
 	maxErrorBodyBytes     = 1024
 	jitterFractionDivisor = 5 // jitter adds up to 1/5 (20 %) of a delay
 	truncationSuffix      = "..."
@@ -217,7 +219,7 @@ func (c *Client) pollUntilCompletion(ctx context.Context, pollingURL *url.URL) (
 
 		delay := c.pollInterval
 		if retryAfter, ok := parseRetryAfter(resp.header); ok {
-			delay = retryAfter
+			delay = max(delay, retryAfter)
 		}
 		if sleepErr := c.sleep(ctx, delay); sleepErr != nil {
 			return nil, sleepErr
@@ -254,7 +256,7 @@ func evaluatePollResponse(ctx context.Context, resp *response) (*analysisStatus,
 }
 
 // doWithRetry sends the request created by newRequest until the response is not retryable. Transport errors,
-// 408, 429 and 5xx responses are retried with exponential backoff and jitter, honoring a Retry-After header.
+// 408, 429 and 5xx responses are retried with exponential backoff and jitter, or after a longer Retry-After.
 // Other 4xx responses are returned as *HTTPError, permanent transport errors (see isPermanent) as they are.
 // Retrying ends when ctx is done; the error then includes the error of the last attempt.
 func (c *Client) doWithRetry(ctx context.Context, newRequest func(ctx context.Context) (*http.Request, error)) (*response, error) {
@@ -280,7 +282,7 @@ func (c *Client) doWithRetry(ctx context.Context, newRequest func(ctx context.Co
 			lastErr = fmt.Errorf("HTTP status %d: %s", resp.statusCode, truncateBody(resp.body))
 			delay = c.backoff(attempt)
 			if retryAfter, ok := parseRetryAfter(resp.header); ok {
-				delay = withJitter(retryAfter)
+				delay = max(delay, withJitter(retryAfter))
 			}
 		case resp.statusCode >= http.StatusBadRequest:
 			return nil, &HTTPError{StatusCode: resp.statusCode, Body: truncateBody(resp.body)}
@@ -356,17 +358,18 @@ func isRetryableHTTPStatus(statusCode int) bool {
 		statusCode >= http.StatusInternalServerError
 }
 
-// parseRetryAfter reads a Retry-After header given in seconds or as HTTP date.
+// parseRetryAfter reads a Retry-After header given in seconds or as HTTP date, capped at maxRetryAfter.
 func parseRetryAfter(header http.Header) (time.Duration, bool) {
 	value := strings.TrimSpace(header.Get("Retry-After"))
 	if value == "" {
 		return 0, false
 	}
-	if seconds, err := strconv.Atoi(value); err == nil && seconds >= 0 {
-		return time.Duration(seconds) * time.Second, true
+	// A number too large for uint64 is ErrRange with the maximum, which the cap handles.
+	if seconds, err := strconv.ParseUint(value, 10, 64); err == nil || errors.Is(err, strconv.ErrRange) {
+		return time.Duration(min(seconds, uint64(maxRetryAfter/time.Second))) * time.Second, true
 	}
 	if date, err := http.ParseTime(value); err == nil {
-		return max(time.Until(date), 0), true
+		return min(max(time.Until(date), 0), maxRetryAfter), true
 	}
 
 	return 0, false
