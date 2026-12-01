@@ -82,8 +82,8 @@ When you run the binary yourself, always pass `--beleg-manager-data-directory` p
 
 `.claude/settings.json` wires the hooks in `.claude/hooks/`:
 
-- Bash commands that mention the real data directory, or run the CLI without
-  `--beleg-manager-data-directory`, are blocked.
+- Bash commands that mention the real data directory are blocked; its `env` points the data
+  directory and the import glob to a non-existent path, so a CLI run without explicit flags fails.
 - After each edit of a `.go` file: format it, run `go vet` and golangci-lint on its package and
   hand the findings to Claude.
 - LSP reminders (session start, subagents, Go edits until the first LSP call) to navigate with

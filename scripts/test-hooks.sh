@@ -61,33 +61,10 @@ expect() { # expect NAME CONDITION...
 contains() { [[ $1 == *"$2"* ]]; }
 
 echo "# guard-bash.sh"
-data_dir=BelegManager-Daten
-blocked=(
-	"ls ~/Dokumente/$data_dir"
-	"go run ."
-	"go run . --concurrency 2 invoice.pdf"
-	"go run -tags dev ./main.go invoice.pdf"
-	"FOO=1 timeout 30 go run github.com/SchulteDev/Sse-BelMngr-Hermine invoice.pdf"
-	"make build && ./Sse-BelMngr-Hermine invoice.pdf"
-	"bin/Sse-BelMngr-Hermine_windows_amd64.exe invoice.pdf"
-)
-for cmd in "${blocked[@]}"; do
-	run "$hooks/guard-bash.sh" "$(json tool_input.command="$cmd")"
-	expect "blocks: $cmd" test "$rc" -eq 2
-done
-allowed=(
-	"go run . --help"
-	"go run . --beleg-manager-data-directory=/tmp/copy invoice.pdf"
-	"go run . --beleg-manager-data-directory /tmp/copy invoice.pdf"
-	"go test ./..."
-	"git commit -m 'go run . without flags is blocked'"
-	"grep -rn 'Sse-BelMngr-Hermine' README.md"
-	$'cat <<EOF\ngo run .\nEOF'
-)
-for cmd in "${allowed[@]}"; do
-	run "$hooks/guard-bash.sh" "$(json tool_input.command="$cmd")"
-	expect "allows: ${cmd//$'\n'/ }" test "$rc" -eq 0
-done
+run "$hooks/guard-bash.sh" "$(json tool_input.command="ls ~/Dokumente/BelegManager-Daten")"
+expect "blocks a command mentioning the real data directory" test "$rc" -eq 2
+run "$hooks/guard-bash.sh" "$(json tool_input.command="go run . --help")"
+expect "allows other commands" test "$rc" -eq 0
 
 echo "# format-go.sh"
 module=$tmp/module

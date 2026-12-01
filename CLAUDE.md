@@ -77,7 +77,7 @@ re-import detection, transactions and exit codes: `docs/ARCHITECTURE.md` ("Key I
   `~/Dokumente/BelegManager-Daten`); `.claude/settings.json` denies Read/Edit there. Tests use
   `internal/belegmanager/testdata/BelegManager_empty.db4`, which is schema-identical; always work on
   a copy in `t.TempDir()`. When running the binary, always pass an explicit temporary
-  `--beleg-manager-data-directory` (the default points at the real data).
+  `--beleg-manager-data-directory` (the `env` in `.claude/settings.json` makes runs without it fail).
 - Commits follow Conventional Commits; release-please derives versions and CHANGELOG.md from them
   (do not edit CHANGELOG.md by hand). Releases ship binaries via GoReleaser (`.goreleaser.yaml`).
 - Windows tests run only in CI (`make cross` just compiles them). Provoke errors portably (e.g. a

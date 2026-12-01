@@ -25,6 +25,10 @@
       "Edit(CHANGELOG.md)"
     ]
   },
+  "env": {
+    "BELEG_MANAGER_DATA_DIRECTORY": "/nonexistent/hermine-claude-guard",
+    "FILES_TO_IMPORT_GLOB": "/nonexistent/hermine-claude-guard/*.pdf"
+  },
   "enabledPlugins": {
     "gopls-lsp@claude-plugins-official": true
   },
