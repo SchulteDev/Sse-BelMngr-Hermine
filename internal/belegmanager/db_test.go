@@ -1,4 +1,4 @@
-package hermine
+package belegmanager
 
 import (
 	"os"
@@ -13,78 +13,77 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const belMngrEmptySqLiteDatabaseFileName = "BelegManager_empty.db4"
+const emptyDatabaseFixtureFileName = "BelegManager_empty.db4"
 
-func Test_OpenBelegManagerDB(t *testing.T) {
-	dbFilePath := copyDatabaseFixture(t, t.TempDir())
+func TestOpen(t *testing.T) {
+	dataDir := t.TempDir()
+	copyDatabaseFixture(t, dataDir)
 
-	db, openErr := OpenBelegManagerDB(t.Context(), dbFilePath)
+	store, openErr := Open(t.Context(), dataDir)
 	require.NoError(t, openErr)
-	require.NotNil(t, db)
+	require.NotNil(t, store)
+	assert.Equal(t, dataDir, store.DataDir())
 
-	require.NoError(t, db.Close())
-	pingErr := db.Ping()
-	assert.Error(t, pingErr)
+	require.NoError(t, store.Close())
+	assert.Error(t, store.db.PingContext(t.Context()))
 }
 
-func Test_OpenBelegManagerDB_missingFile(t *testing.T) {
-	dbFilePath := filepath.Join(t.TempDir(), BelMngrSqLiteDatabaseFileName)
+func TestOpen_missingFile(t *testing.T) {
+	dataDir := t.TempDir()
 
-	db, openErr := OpenBelegManagerDB(t.Context(), dbFilePath)
+	store, openErr := Open(t.Context(), dataDir)
 	require.ErrorIs(t, openErr, os.ErrNotExist)
-	assert.Nil(t, db)
-	assert.NoFileExists(t, dbFilePath, "opening must not create a new database file")
+	assert.Nil(t, store)
+	assert.NoFileExists(t, filepath.Join(dataDir, DatabaseFileName), "opening must not create a new database file")
 }
 
-func Test_OpenBelegManagerDB_unsupportedVersion(t *testing.T) {
-	dbFilePath := copyDatabaseFixture(t, t.TempDir())
+func TestOpen_unsupportedVersion(t *testing.T) {
+	dataDir := t.TempDir()
+	dbFilePath := copyDatabaseFixture(t, dataDir)
 	execOnDatabaseFile(t, dbFilePath, "UPDATE Property SET propertyValue = '21000' WHERE propertyKey = 'databaseVersion'")
 
-	db, openErr := OpenBelegManagerDB(t.Context(), dbFilePath)
+	store, openErr := Open(t.Context(), dataDir)
 	require.ErrorIs(t, openErr, ErrUnsupportedDBVersion)
-	assert.Nil(t, db)
+	assert.Nil(t, store)
 }
 
-func Test_OpenBelegManagerDB_missingTables(t *testing.T) {
-	dbFilePath := copyDatabaseFixture(t, t.TempDir())
+func TestOpen_missingTables(t *testing.T) {
+	dataDir := t.TempDir()
+	dbFilePath := copyDatabaseFixture(t, dataDir)
 	execOnDatabaseFile(t, dbFilePath, "DROP TABLE BmDoc_Person")
 
-	db, openErr := OpenBelegManagerDB(t.Context(), dbFilePath)
+	store, openErr := Open(t.Context(), dataDir)
 	require.ErrorIs(t, openErr, ErrMissingTables)
-	assert.Nil(t, db)
+	assert.Nil(t, store)
 }
 
-func Test_BackupBelegManagerDB(t *testing.T) {
-	useFakeClock(t, time.Date(2026, 12, 1, 9, 30, 15, 0, time.UTC), 0)
+func TestStore_Backup(t *testing.T) {
 	// A single quote in the path verifies the quoting of the VACUUM INTO target.
 	dataDir := filepath.Join(t.TempDir(), "Max's BelegManager-Daten")
 	require.NoError(t, os.Mkdir(dataDir, 0o750))
-	dbFilePath := copyDatabaseFixture(t, dataDir)
+	copyDatabaseFixture(t, dataDir)
+	store := openStore(t, dataDir)
+	store.now = fakeClock(time.Date(2026, 12, 1, 9, 30, 15, 0, time.UTC), 0)
 
-	db, openErr := OpenBelegManagerDB(t.Context(), dbFilePath)
-	require.NoError(t, openErr)
-	t.Cleanup(func() { assert.NoError(t, db.Close()) })
-
-	backupPath, backupErr := BackupBelegManagerDB(t.Context(), db, dbFilePath)
+	backupPath, backupErr := store.Backup(t.Context())
 	require.NoError(t, backupErr)
 	assert.Equal(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20261201093015.db4"), backupPath)
 
-	backupDB, openBackupErr := OpenBelegManagerDB(t.Context(), backupPath)
-	require.NoError(t, openBackupErr, "backup must be a valid BelegManager database")
+	backupDB, openBackupErr := openSQLiteDB(t.Context(), backupPath)
+	require.NoError(t, openBackupErr, "backup must be a valid SQLite database")
 	t.Cleanup(func() { assert.NoError(t, backupDB.Close()) })
-	var version int
-	require.NoError(t, backupDB.Get(&version, sseBelMngrDBVersionQuery))
-	assert.Equal(t, belMngrSupportedDBVersion, version)
+	require.NoError(t, checkSupportedDBVersion(t.Context(), backupDB), "backup must be a valid BelegManager database")
+	require.NoError(t, checkPresupposedTables(t.Context(), backupDB), "backup must be a valid BelegManager database")
 
-	_, secondBackupErr := BackupBelegManagerDB(t.Context(), db, dbFilePath)
+	_, secondBackupErr := store.Backup(t.Context())
 	require.ErrorIs(t, secondBackupErr, os.ErrExist, "an existing backup must not be overwritten")
 }
 
-func Test_PruneBelegManagerBackups(t *testing.T) {
+func TestStore_PruneBackups(t *testing.T) {
 	dataDir := t.TempDir()
-	dbFilePath := filepath.Join(dataDir, BelMngrSqLiteDatabaseFileName)
+	store := &Store{dataDir: dataDir, dbPath: filepath.Join(dataDir, DatabaseFileName), now: time.Now}
 	unrelatedFiles := []string{
-		BelMngrSqLiteDatabaseFileName,
+		DatabaseFileName,
 		"BelegManager-schultedevbackup-notatimestamp.db4",
 		"BelegManager-schultedevbackup-20200101000000.txt",
 		"Other-schultedevbackup-20200101000000.db4",
@@ -100,7 +99,7 @@ func Test_PruneBelegManagerBackups(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dataDir, name), []byte("x"), 0o600))
 	}
 
-	require.NoError(t, PruneBelegManagerBackups(t.Context(), dbFilePath, 2))
+	require.NoError(t, store.PruneBackups(t.Context(), 2))
 
 	for _, name := range unrelatedFiles {
 		assert.FileExists(t, filepath.Join(dataDir, name))
@@ -110,12 +109,12 @@ func Test_PruneBelegManagerBackups(t *testing.T) {
 	assert.FileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20251231235959.db4"))
 	assert.FileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20261201093015.db4"))
 
-	require.NoError(t, PruneBelegManagerBackups(t.Context(), dbFilePath, 0), "0 keeps all backups")
+	require.NoError(t, store.PruneBackups(t.Context(), 0), "0 keeps all backups")
 	assert.FileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20251231235959.db4"))
 	assert.FileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20261201093015.db4"))
 }
 
-func Test_newBmDocUuid(t *testing.T) {
+func Test_newBmDocUUID(t *testing.T) {
 	bmDocUUID := newBmDocUUID()
 
 	match := regexp.MustCompile(`^\{[0-9a-fA-F-]{36}}$`).MatchString(bmDocUUID)
@@ -126,9 +125,9 @@ func Test_newBmDocUuid(t *testing.T) {
 func copyDatabaseFixture(t *testing.T, dir string) string {
 	t.Helper()
 
-	content, readErr := os.ReadFile(filepath.Join(testDataDirectoryName, belMngrEmptySqLiteDatabaseFileName))
+	content, readErr := os.ReadFile(filepath.Join("testdata", emptyDatabaseFixtureFileName))
 	require.NoError(t, readErr)
-	copiedDBPath := filepath.Join(dir, BelMngrSqLiteDatabaseFileName)
+	copiedDBPath := filepath.Join(dir, DatabaseFileName)
 	require.NoError(t, os.WriteFile(copiedDBPath, content, 0o600))
 
 	return copiedDBPath
@@ -146,15 +145,22 @@ func execOnDatabaseFile(t *testing.T, dbFilePath, query string) {
 	require.NoError(t, execErr)
 }
 
-// useFakeClock replaces the package clock by one starting at start and advancing by step per call.
-// Tests using it must not run in parallel.
-func useFakeClock(t *testing.T, start time.Time, step time.Duration) {
+// openStore opens the BelegManager database in dataDir and closes it at the end of the test.
+func openStore(t *testing.T, dataDir string) *Store {
 	t.Helper()
 
+	store, openErr := Open(t.Context(), dataDir)
+	require.NoError(t, openErr)
+	t.Cleanup(func() { assert.NoError(t, store.Close()) })
+
+	return store
+}
+
+// fakeClock returns a clock starting at start and advancing by step per call.
+func fakeClock(start time.Time, step time.Duration) func() time.Time {
 	current := start.Add(-step)
-	now = func() time.Time {
+	return func() time.Time {
 		current = current.Add(step)
 		return current
 	}
-	t.Cleanup(func() { now = time.Now })
 }

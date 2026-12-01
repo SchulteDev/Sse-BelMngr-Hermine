@@ -1,15 +1,16 @@
-package hermine
+package belegmanager
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func Test_copyFileIntoDirectoryIfTargetDoesNotExist_copyOneFile(t *testing.T) {
+func Test_copyFileIntoDirectory_copyOneFile(t *testing.T) {
 	fileToCopy, createErr := os.CreateTemp(t.TempDir(), "testfile1.txt")
 	require.NoError(t, createErr)
 	t.Cleanup(func() {
@@ -21,7 +22,7 @@ func Test_copyFileIntoDirectoryIfTargetDoesNotExist_copyOneFile(t *testing.T) {
 	require.NoError(t, fileToCopyCloseErr)
 
 	targetDirectory := t.TempDir()
-	createdFile, createCopyErr := copyFileIntoDirectoryIfTargetDoesNotExist(t.Context(), fileToCopy.Name(), targetDirectory)
+	createdFile, createCopyErr := copyFileIntoDirectory(t.Context(), fileToCopy.Name(), targetDirectory, time.Now())
 	require.NoError(t, createCopyErr)
 	require.NotNil(t, createdFile)
 
@@ -31,7 +32,7 @@ func Test_copyFileIntoDirectoryIfTargetDoesNotExist_copyOneFile(t *testing.T) {
 	assert.Equal(t, filepath.Base(fileToCopy.Name()), dirEntries[0].Name())
 }
 
-func Test_copyFileIntoDirectoryIfTargetDoesNotExist_targetAlreadyPresent(t *testing.T) {
+func Test_copyFileIntoDirectory_targetAlreadyPresent(t *testing.T) {
 	fileToCopy, createErr := os.CreateTemp(t.TempDir(), "testfile2.txt")
 	require.NoError(t, createErr)
 	fileToCopyName := fileToCopy.Name()
@@ -57,7 +58,7 @@ func Test_copyFileIntoDirectoryIfTargetDoesNotExist_targetAlreadyPresent(t *test
 	emptyFileCloseErr := emptyFile.Close()
 	require.NoError(t, emptyFileCloseErr)
 
-	createdFile, createCopyErr := copyFileIntoDirectoryIfTargetDoesNotExist(t.Context(), fileToCopyName, targetDirectory)
+	createdFile, createCopyErr := copyFileIntoDirectory(t.Context(), fileToCopyName, targetDirectory, time.Now())
 	require.NoError(t, createCopyErr)
 	require.NotNil(t, createdFile)
 

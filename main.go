@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/SchulteDev/Sse-BelMngr-Hermine/cli"
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/cli"
 )
 
 func main() {

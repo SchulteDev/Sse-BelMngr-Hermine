@@ -1,4 +1,4 @@
-package hermine
+package belegmanager
 
 import (
 	"context"
@@ -8,20 +8,21 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
-// copyFileIntoDirectoryIfTargetDoesNotExist copies filePath into directoryPath and returns the name of the copy.
-// If a file with the same name already exists there, a timestamp is appended to the name of the copy.
-func copyFileIntoDirectoryIfTargetDoesNotExist(ctx context.Context, filePath, directoryPath string) (string, error) {
+// copyFileIntoDirectory copies filePath into directoryPath and returns the name of the copy. If a file with
+// the same name already exists there, the timestamp now is appended to the name of the copy.
+func copyFileIntoDirectory(ctx context.Context, filePath, directoryPath string, now time.Time) (string, error) {
 	logger := logctx.From(ctx)
 	fileName := filepath.Base(filePath)
 	targetFilePath := filepath.Join(directoryPath, fileName)
 	copyErr := copyFileToTargetIfTargetDoesNotExist(filePath, targetFilePath)
 	if errors.Is(copyErr, os.ErrExist) {
 		fileExt := filepath.Ext(fileName)
-		fileNameWithTimeSuffix := fmt.Sprintf("%s_%s%s", fileName[:len(fileName)-len(fileExt)], now().Format(flatDateTime), fileExt)
+		fileNameWithTimeSuffix := fmt.Sprintf("%s_%s%s", fileName[:len(fileName)-len(fileExt)], now.Format(flatDateTime), fileExt)
 		logger.DebugContext(ctx, "File already exists, copying with time suffix",
 			slog.String("existing", targetFilePath), slog.String("target", fileNameWithTimeSuffix))
 		fileName = fileNameWithTimeSuffix

@@ -1,4 +1,4 @@
-package hermine
+package docintel
 
 import (
 	"context"
@@ -20,18 +20,21 @@ const (
 	testAnalyzePath       = "/documentintelligence/documentModels/prebuilt-invoice:analyze"
 	testRunningBody       = `{"status":"running"}`
 	testSucceededBodyJSON = `{"status":"succeeded","analyzeResult":{"apiVersion":"2024-11-30","documents":[{"docType":"invoice"}]}}`
+
+	testDataDirectoryName  = "testdata"
+	invoiceExampleFileName = "Azure DI example english invoice.png"
 )
 
-func Test_enqueueAnalysisAndWaitForCompletion(t *testing.T) {
+func TestClient_Analyze_live(t *testing.T) {
 	diEndpoint := os.Getenv("DI_ENDPOINT")
 	diKey := os.Getenv("DI_KEY")
 	if diEndpoint == "" || diKey == "" {
 		t.Skip("Skipping test because DI_ENDPOINT and/or DI_KEY is not set")
 	}
 
-	client := newDIClient(DIConfig{Endpoint: diEndpoint, Key: diKey, Timeout: 5 * time.Minute})
-	invoiceFilePath := filepath.Join("testdata", invoiceExampleFileName)
-	diAr, analysisErr := client.enqueueAnalysisAndWaitForCompletion(t.Context(), invoiceFilePath)
+	client := New(Config{Endpoint: diEndpoint, Key: diKey, Timeout: 5 * time.Minute})
+	invoiceFilePath := filepath.Join(testDataDirectoryName, invoiceExampleFileName)
+	diAr, analysisErr := client.Analyze(t.Context(), invoiceFilePath)
 
 	require.NoError(t, analysisErr)
 	require.NotNil(t, diAr)
@@ -86,7 +89,7 @@ func (f *fakeDIServer) start() *httptest.Server {
 		f.mu.Unlock()
 
 		if reply.status == http.StatusAccepted {
-			w.Header().Set("Operation-Location", "http://"+r.Host+testOperationPath+"?api-version="+diAPIVersion)
+			w.Header().Set("Operation-Location", "http://"+r.Host+testOperationPath+"?api-version="+APIVersion)
 		}
 		if reply.retryAfter != "" {
 			w.Header().Set("Retry-After", reply.retryAfter)
@@ -100,8 +103,8 @@ func (f *fakeDIServer) start() *httptest.Server {
 }
 
 // newTestDIClient returns a client with short delays, suitable for tests against an httptest.Server.
-func newTestDIClient(endpoint string) *diClient {
-	client := newDIClient(DIConfig{Endpoint: endpoint, Key: testDIKey, Timeout: 5 * time.Second})
+func newTestClient(endpoint string) *Client {
+	client := New(Config{Endpoint: endpoint, Key: testDIKey, Timeout: 5 * time.Second})
 	client.pollInterval = time.Millisecond
 	client.maxBackoff = 5 * time.Millisecond
 
@@ -109,7 +112,7 @@ func newTestDIClient(endpoint string) *diClient {
 }
 
 // recordSleeps replaces the client's sleep by an immediately returning one that records the requested delays.
-func recordSleeps(client *diClient) *[]time.Duration {
+func recordSleeps(client *Client) *[]time.Duration {
 	var sleeps []time.Duration
 	client.sleep = func(ctx context.Context, d time.Duration) error {
 		sleeps = append(sleeps, d)
@@ -119,46 +122,46 @@ func recordSleeps(client *diClient) *[]time.Duration {
 	return &sleeps
 }
 
-func analyzeTestInvoice(t *testing.T, client *diClient) (*diAnalyzeResult, error) {
+func analyzeTestInvoice(t *testing.T, client *Client) (*AnalyzeResult, error) {
 	t.Helper()
 
 	invoiceFilePath := filepath.Join(testDataDirectoryName, invoiceExampleFileName)
 
-	return client.enqueueAnalysisAndWaitForCompletion(t.Context(), invoiceFilePath)
+	return client.Analyze(t.Context(), invoiceFilePath)
 }
 
-func Test_diClient_succeedsAfterRunning(t *testing.T) {
+func TestClient_succeedsAfterRunning(t *testing.T) {
 	fake := &fakeDIServer{t: t, pollReplies: []fakeReply{
 		{status: http.StatusOK, body: `{"status":"notStarted"}`},
 		{status: http.StatusOK, body: testRunningBody},
 		{status: http.StatusOK, body: testSucceededBodyJSON},
 	}}
-	client := newTestDIClient(fake.start().URL)
+	client := newTestClient(fake.start().URL)
 	sleeps := recordSleeps(client)
 
 	result, err := analyzeTestInvoice(t, client)
 
 	require.NoError(t, err)
 	require.Len(t, result.Documents, 1)
-	assert.Equal(t, documentTypeInvoice, result.Documents[0].DocType)
+	assert.Equal(t, DocTypeInvoice, result.Documents[0].DocType)
 	_, pollRequests := fake.requestCounts()
 	assert.Equal(t, 3, pollRequests)
 	assert.Equal(t, []time.Duration{client.pollInterval, client.pollInterval}, *sleeps)
 }
 
-func Test_diClient_failedStatusIsTerminal(t *testing.T) {
-	for _, status := range []string{diStatusFailed, diStatusCanceled} {
+func TestClient_failedStatusIsTerminal(t *testing.T) {
+	for _, status := range []string{statusFailed, statusCanceled} {
 		t.Run(status, func(t *testing.T) {
 			fake := &fakeDIServer{t: t, pollReplies: []fakeReply{
 				{status: http.StatusOK, body: testRunningBody},
 				{status: http.StatusOK, body: `{"status":"` + status + `","error":{"code":"InvalidRequest","message":"Invalid request.","innererror":{"code":"InvalidContent","message":"The file is corrupted or format is unsupported."}}}`},
 				{status: http.StatusOK, body: testSucceededBodyJSON},
 			}}
-			client := newTestDIClient(fake.start().URL)
+			client := newTestClient(fake.start().URL)
 
 			result, err := analyzeTestInvoice(t, client)
 
-			require.ErrorIs(t, err, errDIAnalysisFailed)
+			require.ErrorIs(t, err, ErrAnalysisFailed)
 			assert.Nil(t, result)
 			require.ErrorContains(t, err, "InvalidRequest")
 			require.ErrorContains(t, err, "The file is corrupted or format is unsupported.")
@@ -168,7 +171,7 @@ func Test_diClient_failedStatusIsTerminal(t *testing.T) {
 	}
 }
 
-func Test_diClient_honorsRetryAfterOn429(t *testing.T) {
+func TestClient_honorsRetryAfterOn429(t *testing.T) {
 	tooManyRequests := fakeReply{status: http.StatusTooManyRequests, retryAfter: "3", body: `{"error":{"code":"429","message":"Rate limit is exceeded."}}`}
 	fake := &fakeDIServer{
 		t:              t,
@@ -179,7 +182,7 @@ func Test_diClient_honorsRetryAfterOn429(t *testing.T) {
 			{status: http.StatusOK, body: testSucceededBodyJSON},
 		},
 	}
-	client := newTestDIClient(fake.start().URL)
+	client := newTestClient(fake.start().URL)
 	sleeps := recordSleeps(client)
 
 	result, err := analyzeTestInvoice(t, client)
@@ -195,20 +198,20 @@ func Test_diClient_honorsRetryAfterOn429(t *testing.T) {
 	assertDelayWithJitter(t, 3*time.Second, (*sleeps)[2])
 }
 
-func Test_diClient_nonRetryableStatus(t *testing.T) {
+func TestClient_nonRetryableStatus(t *testing.T) {
 	for _, status := range []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			fake := &fakeDIServer{t: t, pollReplies: []fakeReply{
 				{status: status, body: `{"error":{"code":"` + http.StatusText(status) + `"}}`},
 				{status: http.StatusOK, body: testSucceededBodyJSON},
 			}}
-			client := newTestDIClient(fake.start().URL)
+			client := newTestClient(fake.start().URL)
 
 			result, err := analyzeTestInvoice(t, client)
 
-			var httpErr *diHTTPError
+			var httpErr *HTTPError
 			require.ErrorAs(t, err, &httpErr)
-			assert.Equal(t, status, httpErr.statusCode)
+			assert.Equal(t, status, httpErr.StatusCode)
 			assert.Nil(t, result)
 			_, pollRequests := fake.requestCounts()
 			assert.Equal(t, 1, pollRequests, "polling must stop at HTTP status %d", status)
@@ -216,23 +219,23 @@ func Test_diClient_nonRetryableStatus(t *testing.T) {
 	}
 }
 
-func Test_diClient_analyzeRequestUnauthorized(t *testing.T) {
+func TestClient_analyzeRequestUnauthorized(t *testing.T) {
 	fake := &fakeDIServer{t: t, analyzeReplies: []fakeReply{{status: http.StatusUnauthorized}}}
-	client := newTestDIClient(fake.start().URL)
+	client := newTestClient(fake.start().URL)
 
 	_, err := analyzeTestInvoice(t, client)
 
-	var httpErr *diHTTPError
+	var httpErr *HTTPError
 	require.ErrorAs(t, err, &httpErr)
-	assert.Equal(t, http.StatusUnauthorized, httpErr.statusCode)
+	assert.Equal(t, http.StatusUnauthorized, httpErr.StatusCode)
 	analyzeRequests, pollRequests := fake.requestCounts()
 	assert.Equal(t, 1, analyzeRequests)
 	assert.Equal(t, 0, pollRequests)
 }
 
-func Test_diClient_deadlineExceeded(t *testing.T) {
+func TestClient_deadlineExceeded(t *testing.T) {
 	fake := &fakeDIServer{t: t, pollReplies: []fakeReply{{status: http.StatusOK, body: testRunningBody}}}
-	client := newTestDIClient(fake.start().URL)
+	client := newTestClient(fake.start().URL)
 	client.timeout = 50 * time.Millisecond
 
 	start := time.Now()
@@ -244,18 +247,18 @@ func Test_diClient_deadlineExceeded(t *testing.T) {
 	assert.Less(t, time.Since(start), 2*time.Second)
 }
 
-func Test_diClient_canceledContext(t *testing.T) {
+func TestClient_canceledContext(t *testing.T) {
 	fake := &fakeDIServer{t: t, pollReplies: []fakeReply{{status: http.StatusOK, body: testRunningBody}}}
-	client := newTestDIClient(fake.start().URL)
+	client := newTestClient(fake.start().URL)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err := client.enqueueAnalysisAndWaitForCompletion(ctx, filepath.Join(testDataDirectoryName, invoiceExampleFileName))
+	_, err := client.Analyze(ctx, filepath.Join(testDataDirectoryName, invoiceExampleFileName))
 
 	require.ErrorIs(t, err, context.Canceled)
 }
 
-func Test_diClient_backoff(t *testing.T) {
-	client := newDIClient(DIConfig{})
+func TestClient_backoff(t *testing.T) {
+	client := New(Config{})
 	client.pollInterval = time.Second
 	client.maxBackoff = 10 * time.Second
 
@@ -303,5 +306,5 @@ func assertDelayWithJitter(t *testing.T, expected, actual time.Duration) {
 	t.Helper()
 
 	assert.GreaterOrEqual(t, actual, expected)
-	assert.LessOrEqual(t, actual, expected+expected/diJitterFractionDivisor)
+	assert.LessOrEqual(t, actual, expected+expected/jitterFractionDivisor)
 }

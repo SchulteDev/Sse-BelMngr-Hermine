@@ -1,12 +1,11 @@
-package hermine
+package belegmanager
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
+	"time"
 
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
@@ -37,16 +36,22 @@ const (
 
 var errBelegNotFound = errors.New("BmDoc_Beleg not found")
 
+// repository runs the queries on the BmDoc_* tables.
 type repository struct {
-	q SqlxExecutor
+	q   queryer
+	now func() time.Time
 }
 
-func newRepository(q SqlxExecutor) *repository {
-	return &repository{q: q}
+func newRepository(q queryer, now func() time.Time) *repository {
+	return &repository{q: q, now: now}
+}
+
+func (r *repository) timestamp() string {
+	return r.now().Format(bmDocRFC3339Milli)
 }
 
 func (r *repository) createIgnoreLink(ctx context.Context, sourceUUID, targetUUID string) error {
-	result := make([]*bmDocLink, 0)
+	result := make([]*Link, 0)
 	if err := r.q.SelectContext(ctx, &result, selectBmDocLinkTableQuery, sourceUUID, targetUUID); err != nil {
 		return fmt.Errorf("failed to search BmDoc_LinkTable for source %s and target %s: %w", sourceUUID, targetUUID, err)
 	}
@@ -61,8 +66,8 @@ func (r *repository) createIgnoreLink(ctx context.Context, sourceUUID, targetUUI
 	return nil
 }
 
-func (r *repository) findLinkByBelegAsTarget(ctx context.Context, beleg *bmDocBeleg) ([]bmDocLink, error) {
-	result := make([]bmDocLink, 0)
+func (r *repository) findLinksByBelegAsTarget(ctx context.Context, beleg *Beleg) ([]Link, error) {
+	result := make([]Link, 0)
 	if err := r.q.SelectContext(ctx, &result, selectBmDocLinkTableByTargetUUIDQuery, beleg.UUID); err != nil {
 		return nil, fmt.Errorf("failed to search BmDoc_LinkTable for Beleg %s as target: %w", beleg.UUID, err)
 	}
@@ -70,25 +75,17 @@ func (r *repository) findLinkByBelegAsTarget(ctx context.Context, beleg *bmDocBe
 	return result, nil
 }
 
-func (r *repository) findAssets(ctx context.Context, belegManagerDirectory *os.File, pathOfFileToImport string) ([]*bmDocAsset, os.FileInfo, error) {
-	fileBaseName := filepath.Base(pathOfFileToImport)
-
-	belegManagerFilePath := filepath.Join(belegManagerDirectory.Name(), fileBaseName)
-	fileStatInfo, fileStatErr := os.Stat(belegManagerFilePath)
-	if fileStatErr != nil && !os.IsNotExist(fileStatErr) {
-		return nil, nil, fmt.Errorf("failed to check for file %s: %w", belegManagerFilePath, fileStatErr)
+func (r *repository) findAssetsByInternalPath(ctx context.Context, internalPath string) ([]*Asset, error) {
+	assets := make([]*Asset, 0)
+	if err := r.q.SelectContext(ctx, &assets, selectBmDocAssetByInternalPathQuery, internalPath); err != nil {
+		return nil, fmt.Errorf("failed to search BmDoc_Asset by internalPath %s: %w", internalPath, err)
 	}
 
-	bmDocAssets := make([]*bmDocAsset, 0)
-	if err := r.q.SelectContext(ctx, &bmDocAssets, selectBmDocAssetByInternalPathQuery, fileBaseName); err != nil {
-		return nil, nil, fmt.Errorf("failed to search BmDoc_Asset by internalPath %s: %w", fileBaseName, err)
-	}
-
-	return bmDocAssets, fileStatInfo, nil
+	return assets, nil
 }
 
 func (r *repository) createCategory(ctx context.Context, categoryName string) error {
-	timestamp := now().Format(bmDocRFC3339Milli)
+	timestamp := r.timestamp()
 	if _, err := r.q.ExecContext(ctx, insertBmDocCategoryQuery, newBmDocUUID(), categoryName, 1, 0, timestamp, timestamp, 1, 1, 0); err != nil {
 		return fmt.Errorf("failed to insert BmDoc_Kategorie %q: %w", categoryName, err)
 	}
@@ -96,7 +93,7 @@ func (r *repository) createCategory(ctx context.Context, categoryName string) er
 	return nil
 }
 
-func (r *repository) linkCategoryToBeleg(ctx context.Context, categoryName string, beleg *bmDocBeleg) error {
+func (r *repository) linkCategoryToBeleg(ctx context.Context, categoryName string, beleg *Beleg) error {
 	category, err := r.findOrCreateCategory(ctx, categoryName)
 	if err != nil {
 		return err
@@ -105,68 +102,23 @@ func (r *repository) linkCategoryToBeleg(ctx context.Context, categoryName strin
 	return r.createIgnoreLink(ctx, category.UUID, beleg.UUID)
 }
 
-// createBelegWithLinkedAsset copies the file to import into the BelegManager directory and creates the
-// BmDoc_Asset, BmDoc_Beleg and their link. copiedFilePath is set as soon as the file was copied, also on error,
-// so that the caller can remove it again when the transaction is rolled back.
-func (r *repository) createBelegWithLinkedAsset(ctx context.Context, belegManagerDirectory *os.File, pathOfFileToImport string, documentFromAnalysis diDocument) (*bmDocBeleg, string, error) {
-	internalFileToImportPath, copyErr := copyFileIntoDirectoryIfTargetDoesNotExist(ctx, pathOfFileToImport, belegManagerDirectory.Name())
-	if copyErr != nil {
-		return nil, "", copyErr
-	}
-	copiedFilePath := filepath.Join(belegManagerDirectory.Name(), internalFileToImportPath)
-
-	newAsset, createAssetErr := r.createAsset(ctx, filepath.Base(pathOfFileToImport), internalFileToImportPath)
-	if createAssetErr != nil {
-		return nil, copiedFilePath, createAssetErr
-	}
-
-	beleg, createBelegErr := r.createBeleg(ctx, documentFromAnalysis)
-	if createBelegErr != nil {
-		return nil, copiedFilePath, createBelegErr
-	}
-
-	if createLinkErr := r.createIgnoreLink(ctx, newAsset.UUID, beleg.UUID); createLinkErr != nil {
-		return nil, copiedFilePath, createLinkErr
-	}
-
-	logctx.From(ctx).InfoContext(ctx, "New Beleg created",
-		slog.Any(logFieldBelegID, beleg.ID), slog.String(logFieldBelegName, beleg.Name))
-	return beleg, copiedFilePath, nil
-}
-
-func (r *repository) createBeleg(ctx context.Context, documentFromAnalysis diDocument) (*bmDocBeleg, error) {
-	fields := documentFromAnalysis.Fields
-
+func (r *repository) createBeleg(ctx context.Context, data BelegData) (*Beleg, error) {
 	bmDocUUID := newBmDocUUID()
-	invoiceID := fields[fieldInvoiceID].Content
-	invoiceDate := fields[fieldInvoiceDate].ValueDate
-	name := documentFromAnalysis.createInvoiceName()
-	timestamp := now().Format(bmDocRFC3339Milli)
-	vat := documentFromAnalysis.getVat()
-	gross := documentFromAnalysis.getGross()
-	comment := documentFromAnalysis.createComment()
-	if _, err := r.q.ExecContext(ctx, insertBmDocBelegQuery, bmDocUUID, name, 3, 0, timestamp, timestamp, 1, 1, 0, invoiceID, gross, 0, vat, comment, invoiceDate); err != nil {
+	timestamp := r.timestamp()
+	if _, err := r.q.ExecContext(ctx, insertBmDocBelegQuery, bmDocUUID, data.Name, 3, 0, timestamp, timestamp, 1, 1, 0, data.Number, data.Amount, 0, data.VAT, data.Comment, data.Date); err != nil {
 		return nil, fmt.Errorf("failed to insert BmDoc_Beleg: %w", err)
 	}
 
 	return r.findBelegByUUID(ctx, bmDocUUID)
 }
 
-func (r *repository) updateBeleg(ctx context.Context, documentFromAnalysis diDocument, existingAsset *bmDocAsset) (*bmDocBeleg, error) {
+func (r *repository) updateBeleg(ctx context.Context, data BelegData, existingAsset *Asset) (*Beleg, error) {
 	beleg, findBelegErr := r.findBelegByAsset(ctx, existingAsset)
 	if findBelegErr != nil {
 		return nil, findBelegErr
 	}
 
-	fields := documentFromAnalysis.Fields
-	invoiceID := fields[fieldInvoiceID].Content
-	invoiceDate := fields[fieldInvoiceDate].ValueDate
-	name := documentFromAnalysis.createInvoiceName()
-	timestamp := now().Format(bmDocRFC3339Milli)
-	vat := documentFromAnalysis.getVat()
-	gross := documentFromAnalysis.getGross()
-	comment := documentFromAnalysis.createComment()
-	if _, err := r.q.ExecContext(ctx, updateBmDocBelegQuery, name, timestamp, invoiceID, gross, 0, vat, comment, invoiceDate, beleg.ID); err != nil {
+	if _, err := r.q.ExecContext(ctx, updateBmDocBelegQuery, data.Name, r.timestamp(), data.Number, data.Amount, 0, data.VAT, data.Comment, data.Date, beleg.ID); err != nil {
 		return nil, fmt.Errorf("failed to update BmDoc_Beleg %d: %w", beleg.ID, err)
 	}
 
@@ -180,8 +132,8 @@ func (r *repository) updateBeleg(ctx context.Context, documentFromAnalysis diDoc
 	return updatedBeleg, nil
 }
 
-func (r *repository) findBelegByID(ctx context.Context, id uint32) (*bmDocBeleg, error) {
-	doc := bmDocBeleg{}
+func (r *repository) findBelegByID(ctx context.Context, id uint32) (*Beleg, error) {
+	doc := Beleg{}
 	if err := r.q.GetContext(ctx, &doc, selectBmDocBelegByIDQuery, id); err != nil {
 		return nil, fmt.Errorf("failed to find BmDoc_Beleg with id %d: %w", id, err)
 	}
@@ -189,8 +141,8 @@ func (r *repository) findBelegByID(ctx context.Context, id uint32) (*bmDocBeleg,
 	return &doc, nil
 }
 
-func (r *repository) findBelegByUUID(ctx context.Context, uuid string) (*bmDocBeleg, error) {
-	doc := bmDocBeleg{}
+func (r *repository) findBelegByUUID(ctx context.Context, uuid string) (*Beleg, error) {
+	doc := Beleg{}
 	if err := r.q.GetContext(ctx, &doc, selectBmDocBelegByUUIDQuery, uuid); err != nil {
 		return nil, fmt.Errorf("failed to find BmDoc_Beleg with uuid %s: %w", uuid, err)
 	}
@@ -198,7 +150,7 @@ func (r *repository) findBelegByUUID(ctx context.Context, uuid string) (*bmDocBe
 	return &doc, nil
 }
 
-func (r *repository) findBelegByAsset(ctx context.Context, asset *bmDocAsset) (*bmDocBeleg, error) {
+func (r *repository) findBelegByAsset(ctx context.Context, asset *Asset) (*Beleg, error) {
 	link, findLinkErr := r.findLinkByAssetAsSource(ctx, asset)
 	if findLinkErr != nil {
 		return nil, findLinkErr
@@ -210,8 +162,8 @@ func (r *repository) findBelegByAsset(ctx context.Context, asset *bmDocAsset) (*
 	return r.findBelegByUUID(ctx, link.TargetUUID)
 }
 
-func (r *repository) findLinkByAssetAsSource(ctx context.Context, asset *bmDocAsset) (*bmDocLink, error) {
-	result := make([]*bmDocLink, 0)
+func (r *repository) findLinkByAssetAsSource(ctx context.Context, asset *Asset) (*Link, error) {
+	result := make([]*Link, 0)
 	if err := r.q.SelectContext(ctx, &result, selectBmDocLinkTableBySourceUUIDQuery, asset.UUID); err != nil {
 		return nil, fmt.Errorf("failed to search BmDoc_LinkTable for asset %s as source: %w", asset.UUID, err)
 	}
@@ -226,8 +178,8 @@ func (r *repository) findLinkByAssetAsSource(ctx context.Context, asset *bmDocAs
 	}
 }
 
-func (r *repository) createAsset(ctx context.Context, fileName, internalPath string) (*bmDocAsset, error) {
-	timestamp := now().Format(bmDocRFC3339Milli)
+func (r *repository) createAsset(ctx context.Context, fileName, internalPath string) (*Asset, error) {
+	timestamp := r.timestamp()
 	result, execErr := r.q.ExecContext(ctx, insertBmDocAssetQuery, newBmDocUUID(), fileName, 4, 0, timestamp, timestamp, 1, 1, 0, 3, 0, internalPath, 2)
 	if execErr != nil {
 		return nil, fmt.Errorf("failed to insert BmDoc_Asset %s/%s: %w", fileName, internalPath, execErr)
@@ -242,8 +194,8 @@ func (r *repository) createAsset(ctx context.Context, fileName, internalPath str
 	return r.findAssetByID(ctx, newID)
 }
 
-func (r *repository) findAssetByID(ctx context.Context, id int64) (*bmDocAsset, error) {
-	asset := bmDocAsset{}
+func (r *repository) findAssetByID(ctx context.Context, id int64) (*Asset, error) {
+	asset := Asset{}
 	if err := r.q.GetContext(ctx, &asset, selectBmDocAssetByIDQuery, id); err != nil {
 		return nil, fmt.Errorf("failed to find BmDoc_Asset with id %d: %w", id, err)
 	}
@@ -251,7 +203,7 @@ func (r *repository) findAssetByID(ctx context.Context, id int64) (*bmDocAsset, 
 	return &asset, nil
 }
 
-func (r *repository) findOrCreateCategory(ctx context.Context, categoryName string) (*bmDocCategory, error) {
+func (r *repository) findOrCreateCategory(ctx context.Context, categoryName string) (*Category, error) {
 	category, err := r.findCategoryByName(ctx, categoryName)
 	if category != nil || err != nil {
 		return category, err
@@ -269,8 +221,8 @@ func (r *repository) findOrCreateCategory(ctx context.Context, categoryName stri
 	return category, err
 }
 
-func (r *repository) findCategoryByName(ctx context.Context, categoryName string) (*bmDocCategory, error) {
-	result := make([]*bmDocCategory, 0)
+func (r *repository) findCategoryByName(ctx context.Context, categoryName string) (*Category, error) {
+	result := make([]*Category, 0)
 	if err := r.q.SelectContext(ctx, &result, selectBmDocCategoryByNameQuery, categoryName); err != nil {
 		return nil, fmt.Errorf("failed to search BmDoc_Kategorie %q: %w", categoryName, err)
 	}
@@ -278,32 +230,11 @@ func (r *repository) findCategoryByName(ctx context.Context, categoryName string
 	switch {
 	case len(result) > 1:
 		return nil, fmt.Errorf("BmDoc_Kategorie %s exists more than once, check in BelegManager", categoryName)
-	case len(result) == 1 && result[0].isDeleted():
+	case len(result) == 1 && result[0].IsDeleted():
 		return nil, fmt.Errorf("BmDoc_Kategorie %s is deleted, check in BelegManager", categoryName)
 	case len(result) == 1:
 		return result[0], nil
 	default:
 		return nil, nil
 	}
-}
-
-// createOrUpdateBeleg updates the Beleg of an already imported file or creates a new one. copiedFilePath is
-// non-empty if the file to import was copied into the BelegManager directory.
-func (r *repository) createOrUpdateBeleg(ctx context.Context, belegManagerDirectory *os.File, pathOfFileToImport string, analysedDocument diDocument) (*bmDocBeleg, string, error) {
-	fileToImportStatInfo, fileStatErr := os.Stat(pathOfFileToImport)
-	if fileStatErr != nil {
-		return nil, "", fmt.Errorf("failed to check for file to import: %w", fileStatErr)
-	}
-
-	bmDocAssets, fileInfoForAsset, findAssetErr := r.findAssets(ctx, belegManagerDirectory, pathOfFileToImport)
-	if findAssetErr != nil {
-		return nil, "", findAssetErr
-	}
-
-	if len(bmDocAssets) == 1 && !bmDocAssets[0].isDeleted() && fileInfoForAsset != nil && fileToImportStatInfo.Size() == fileInfoForAsset.Size() {
-		beleg, err := r.updateBeleg(ctx, analysedDocument, bmDocAssets[0])
-		return beleg, "", err
-	}
-
-	return r.createBelegWithLinkedAsset(ctx, belegManagerDirectory, pathOfFileToImport, analysedDocument)
 }

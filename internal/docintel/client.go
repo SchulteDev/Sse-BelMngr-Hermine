@@ -1,4 +1,6 @@
-package hermine
+// Package docintel is a small client for the Azure AI Document Intelligence REST API (prebuilt-invoice model,
+// API version 2024-11-30) and the types of its analyze results.
+package docintel
 
 import (
 	"bytes"
@@ -20,37 +22,51 @@ import (
 )
 
 const (
-	// diModelID See https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/model-overview for a list of all models.
-	diModelID = "prebuilt-invoice"
+	// modelID See https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/model-overview for a list of all models.
+	modelID = "prebuilt-invoice"
 
-	diAPIVersion = "2024-11-30"
+	// APIVersion is the Document Intelligence REST API version this client speaks.
+	APIVersion = "2024-11-30"
 
-	diDefaultPollInterval   = 1 * time.Second
-	diDefaultMaxBackoff     = 30 * time.Second
-	diHTTPRequestTimeout    = 30 * time.Second
-	diMaxErrorBodyBytes     = 1024
-	diJitterFractionDivisor = 5 // jitter adds up to 1/5 (20 %) of a delay
+	defaultPollInterval   = 1 * time.Second
+	defaultMaxBackoff     = 30 * time.Second
+	httpRequestTimeout    = 30 * time.Second
+	maxErrorBodyBytes     = 1024
+	jitterFractionDivisor = 5 // jitter adds up to 1/5 (20 %) of a delay
+	truncationSuffix      = "..."
 )
 
 var (
-	// errDIAnalysisFailed is returned when Document Intelligence reports the analysis as failed or canceled.
-	errDIAnalysisFailed = errors.New("document analysis failed")
-	// errDIUnexpectedResponse is returned for responses that neither indicate success nor a retryable condition.
-	errDIUnexpectedResponse = errors.New("unexpected Document Intelligence response")
+	// ErrAnalysisFailed is returned when Document Intelligence reports the analysis as failed or canceled.
+	ErrAnalysisFailed = errors.New("document analysis failed")
+	// ErrUnexpectedResponse is returned for responses that neither indicate success nor a retryable condition.
+	ErrUnexpectedResponse = errors.New("unexpected Document Intelligence response")
 )
 
-// diHTTPError is returned for non-retryable HTTP error statuses, e.g. 400, 401, 403 or 404.
-type diHTTPError struct {
-	statusCode int
-	body       string
+// HTTPError is returned for non-retryable HTTP error statuses, e.g. 400, 401, 403 or 404.
+type HTTPError struct {
+	// StatusCode is the HTTP status code of the response.
+	StatusCode int
+	// Body is the (possibly truncated) response body.
+	Body string
 }
 
-func (e *diHTTPError) Error() string {
-	return fmt.Sprintf("Document Intelligence request failed with HTTP status %d: %s", e.statusCode, e.body)
+func (e *HTTPError) Error() string {
+	return fmt.Sprintf("Document Intelligence request failed with HTTP status %d: %s", e.StatusCode, e.Body)
 }
 
-// diClient talks to the Azure AI Document Intelligence REST API.
-type diClient struct {
+// Config configures the access to Azure AI Document Intelligence.
+type Config struct {
+	// Endpoint is the resource endpoint, e.g. https://<name>.cognitiveservices.azure.com.
+	Endpoint string
+	// Key is the resource key, sent as Ocp-Apim-Subscription-Key.
+	Key string
+	// Timeout is the overall deadline for analyzing one document (upload and polling). <= 0 means no deadline.
+	Timeout time.Duration
+}
+
+// Client talks to the Azure AI Document Intelligence REST API. It is safe for concurrent use.
+type Client struct {
 	hc       *http.Client
 	endpoint string
 	key      string
@@ -64,33 +80,36 @@ type diClient struct {
 	sleep func(ctx context.Context, d time.Duration) error
 }
 
-func newDIClient(cfg DIConfig) *diClient {
-	return &diClient{
-		hc:           &http.Client{Timeout: diHTTPRequestTimeout},
+// New returns a client for the Document Intelligence resource described by cfg.
+func New(cfg Config) *Client {
+	return &Client{
+		hc:           &http.Client{Timeout: httpRequestTimeout},
 		endpoint:     strings.TrimRight(cfg.Endpoint, "/"),
 		key:          cfg.Key,
 		timeout:      cfg.Timeout,
-		pollInterval: diDefaultPollInterval,
-		maxBackoff:   diDefaultMaxBackoff,
+		pollInterval: defaultPollInterval,
+		maxBackoff:   defaultMaxBackoff,
 		sleep:        sleepContext,
 	}
 }
 
-// diResponse is a fully read HTTP response.
-type diResponse struct {
+// response is a fully read HTTP response.
+type response struct {
 	statusCode int
 	header     http.Header
 	body       []byte
 }
 
-func (c *diClient) enqueueAnalysisAndWaitForCompletion(ctx context.Context, pathOfFileToImport string) (*diAnalyzeResult, error) {
+// Analyze submits the document at filePath to the prebuilt-invoice model and waits for the analysis to complete.
+// Retryable failures (transport errors, 408, 429, 5xx) are retried until the configured timeout or ctx ends.
+func (c *Client) Analyze(ctx context.Context, filePath string) (*AnalyzeResult, error) {
 	if c.timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.timeout)
 		defer cancel()
 	}
 
-	result, err := c.analyze(ctx, pathOfFileToImport)
+	result, err := c.analyze(ctx, filePath)
 	if err != nil && errors.Is(err, context.DeadlineExceeded) {
 		return nil, fmt.Errorf("document analysis did not complete within %s: %w", c.timeout, err)
 	}
@@ -98,8 +117,8 @@ func (c *diClient) enqueueAnalysisAndWaitForCompletion(ctx context.Context, path
 	return result, err
 }
 
-func (c *diClient) analyze(ctx context.Context, pathOfFileToImport string) (*diAnalyzeResult, error) {
-	runningAnalysisURL, enqueueErr := c.enqueueAnalysis(ctx, pathOfFileToImport)
+func (c *Client) analyze(ctx context.Context, filePath string) (*AnalyzeResult, error) {
+	runningAnalysisURL, enqueueErr := c.enqueueAnalysis(ctx, filePath)
 	if enqueueErr != nil {
 		return nil, enqueueErr
 	}
@@ -109,20 +128,20 @@ func (c *diClient) analyze(ctx context.Context, pathOfFileToImport string) (*diA
 		return nil, pollErr
 	}
 	if pollResult.AnalyzeResult == nil {
-		return nil, fmt.Errorf("%w: analyzeResult is missing", errDIUnexpectedResponse)
+		return nil, fmt.Errorf("%w: analyzeResult is missing", ErrUnexpectedResponse)
 	}
 	logctx.From(ctx).DebugContext(ctx, "Analysis done", slog.Int("documents", len(pollResult.AnalyzeResult.Documents)))
 
 	return pollResult.AnalyzeResult, nil
 }
 
-func (c *diClient) enqueueAnalysis(ctx context.Context, pathOfFileToImport string) (*url.URL, error) {
-	fileContent, readFileErr := os.ReadFile(pathOfFileToImport)
+func (c *Client) enqueueAnalysis(ctx context.Context, filePath string) (*url.URL, error) {
+	fileContent, readFileErr := os.ReadFile(filePath)
 	if readFileErr != nil {
 		return nil, fmt.Errorf("failed to read file to analyze: %w", readFileErr)
 	}
 
-	diURL := fmt.Sprintf("%s/documentintelligence/documentModels/%s:analyze?api-version=%s", c.endpoint, diModelID, diAPIVersion)
+	diURL := fmt.Sprintf("%s/documentintelligence/documentModels/%s:analyze?api-version=%s", c.endpoint, modelID, APIVersion)
 	newRequest := func(ctx context.Context) (*http.Request, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, diURL, bytes.NewReader(fileContent))
 		if err != nil {
@@ -138,24 +157,24 @@ func (c *diClient) enqueueAnalysis(ctx context.Context, pathOfFileToImport strin
 		return nil, err
 	}
 	if resp.statusCode != http.StatusAccepted {
-		return nil, fmt.Errorf("%w: analyze request returned HTTP status %d: %s", errDIUnexpectedResponse, resp.statusCode, truncateBody(resp.body))
+		return nil, fmt.Errorf("%w: analyze request returned HTTP status %d: %s", ErrUnexpectedResponse, resp.statusCode, truncateBody(resp.body))
 	}
 
 	operationLocation := resp.header.Get("Operation-Location")
 	logctx.From(ctx).DebugContext(ctx, "Analysis submitted", slog.String("operation_location", operationLocation))
 	if operationLocation == "" {
-		return nil, fmt.Errorf("%w: Operation-Location header missing", errDIUnexpectedResponse)
+		return nil, fmt.Errorf("%w: Operation-Location header missing", ErrUnexpectedResponse)
 	}
 
 	operationURL, parseErr := url.Parse(operationLocation)
 	if parseErr != nil {
-		return nil, fmt.Errorf("%w: invalid Operation-Location header: %w", errDIUnexpectedResponse, parseErr)
+		return nil, fmt.Errorf("%w: invalid Operation-Location header: %w", ErrUnexpectedResponse, parseErr)
 	}
 
 	return operationURL, nil
 }
 
-func (c *diClient) pollUntilCompletion(ctx context.Context, pollingURL *url.URL) (*diAnalysisStatus, error) {
+func (c *Client) pollUntilCompletion(ctx context.Context, pollingURL *url.URL) (*analysisStatus, error) {
 	newRequest := func(ctx context.Context) (*http.Request, error) {
 		return http.NewRequestWithContext(ctx, http.MethodGet, pollingURL.String(), nil)
 	}
@@ -165,9 +184,9 @@ func (c *diClient) pollUntilCompletion(ctx context.Context, pollingURL *url.URL)
 		if err != nil {
 			return nil, err
 		}
-		analysisStatus, done, evalErr := evaluatePollResponse(ctx, resp)
+		status, done, evalErr := evaluatePollResponse(ctx, resp)
 		if done || evalErr != nil {
-			return analysisStatus, evalErr
+			return status, evalErr
 		}
 
 		delay := c.pollInterval
@@ -182,27 +201,27 @@ func (c *diClient) pollUntilCompletion(ctx context.Context, pollingURL *url.URL)
 
 // evaluatePollResponse returns done=true with the status once the analysis succeeded, or an error if it failed,
 // was canceled or the response is unexpected. done=false means the analysis is still in progress.
-func evaluatePollResponse(ctx context.Context, resp *diResponse) (*diAnalysisStatus, bool, error) {
+func evaluatePollResponse(ctx context.Context, resp *response) (*analysisStatus, bool, error) {
 	if resp.statusCode != http.StatusOK {
-		return nil, false, fmt.Errorf("%w: polling returned HTTP status %d: %s", errDIUnexpectedResponse, resp.statusCode, truncateBody(resp.body))
+		return nil, false, fmt.Errorf("%w: polling returned HTTP status %d: %s", ErrUnexpectedResponse, resp.statusCode, truncateBody(resp.body))
 	}
 
-	var analysisStatus diAnalysisStatus
-	if unmarshalErr := json.Unmarshal(resp.body, &analysisStatus); unmarshalErr != nil {
-		return nil, false, fmt.Errorf("%w: failed to parse polling response: %w", errDIUnexpectedResponse, unmarshalErr)
+	var status analysisStatus
+	if unmarshalErr := json.Unmarshal(resp.body, &status); unmarshalErr != nil {
+		return nil, false, fmt.Errorf("%w: failed to parse polling response: %w", ErrUnexpectedResponse, unmarshalErr)
 	}
 
 	logger := logctx.From(ctx)
 	switch {
-	case analysisStatus.isStatusSucceeded():
+	case status.isStatusSucceeded():
 		logger.DebugContext(ctx, "Analysis succeeded")
-		return &analysisStatus, true, nil
-	case analysisStatus.isStatusFailedOrCanceled():
-		return nil, false, fmt.Errorf("%w: status %s, %s", errDIAnalysisFailed, analysisStatus.Status, analysisStatus.Error)
-	case analysisStatus.isStatusInProgress():
+		return &status, true, nil
+	case status.isStatusFailedOrCanceled():
+		return nil, false, fmt.Errorf("%w: status %s, %s", ErrAnalysisFailed, status.Status, status.Error)
+	case status.isStatusInProgress():
 		logger.Log(ctx, logctx.LevelTrace, "Analysis running")
 	default:
-		logger.WarnContext(ctx, "Unexpected analysis status, trying again", slog.String("status", analysisStatus.Status))
+		logger.WarnContext(ctx, "Unexpected analysis status, trying again", slog.String("status", status.Status))
 	}
 
 	return nil, false, nil
@@ -211,7 +230,7 @@ func evaluatePollResponse(ctx context.Context, resp *diResponse) (*diAnalysisSta
 // doWithRetry sends the request created by newRequest until the response is not retryable. Transport errors,
 // 408, 429 and 5xx responses are retried with exponential backoff and jitter, honoring a Retry-After header.
 // Other 4xx responses are returned as *diHTTPError. Retrying ends when ctx is done.
-func (c *diClient) doWithRetry(ctx context.Context, newRequest func(ctx context.Context) (*http.Request, error)) (*diResponse, error) {
+func (c *Client) doWithRetry(ctx context.Context, newRequest func(ctx context.Context) (*http.Request, error)) (*response, error) {
 	for attempt := 0; ; attempt++ {
 		req, newRequestErr := newRequest(ctx)
 		if newRequestErr != nil {
@@ -237,7 +256,7 @@ func (c *diClient) doWithRetry(ctx context.Context, newRequest func(ctx context.
 			logctx.From(ctx).DebugContext(ctx, "HTTP request returned retryable status, retrying",
 				slog.String("method", req.Method), slog.Int("status", resp.statusCode), slog.Duration("delay", delay))
 		case resp.statusCode >= http.StatusBadRequest:
-			return nil, &diHTTPError{statusCode: resp.statusCode, body: truncateBody(resp.body)}
+			return nil, &HTTPError{StatusCode: resp.statusCode, Body: truncateBody(resp.body)}
 		default:
 			return resp, nil
 		}
@@ -248,7 +267,7 @@ func (c *diClient) doWithRetry(ctx context.Context, newRequest func(ctx context.
 	}
 }
 
-func (c *diClient) do(req *http.Request) (*diResponse, error) {
+func (c *Client) do(req *http.Request) (*response, error) {
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return nil, err
@@ -262,11 +281,11 @@ func (c *diClient) do(req *http.Request) (*diResponse, error) {
 		return nil, fmt.Errorf("failed to read response body: %w", readErr)
 	}
 
-	return &diResponse{statusCode: resp.StatusCode, header: resp.Header, body: body}, nil
+	return &response{statusCode: resp.StatusCode, header: resp.Header, body: body}, nil
 }
 
 // backoff returns the exponential backoff with jitter for the given 0-based retry attempt.
-func (c *diClient) backoff(attempt int) time.Duration {
+func (c *Client) backoff(attempt int) time.Duration {
 	delay := c.pollInterval
 	for range attempt {
 		if delay >= c.maxBackoff {
@@ -280,7 +299,7 @@ func (c *diClient) backoff(attempt int) time.Duration {
 
 // withJitter adds a random duration of up to 20 % to d.
 func withJitter(d time.Duration) time.Duration {
-	maxJitter := int64(d) / diJitterFractionDivisor
+	maxJitter := int64(d) / jitterFractionDivisor
 	if maxJitter <= 0 {
 		return d
 	}
@@ -311,11 +330,11 @@ func parseRetryAfter(header http.Header) (time.Duration, bool) {
 }
 
 func truncateBody(body []byte) string {
-	if len(body) <= diMaxErrorBodyBytes {
+	if len(body) <= maxErrorBodyBytes {
 		return string(body)
 	}
 
-	return strings.ToValidUTF8(string(body[:diMaxErrorBodyBytes]), "") + truncationSuffix
+	return strings.ToValidUTF8(string(body[:maxErrorBodyBytes]), "") + truncationSuffix
 }
 
 // sleepContext waits for d or until ctx is done, whichever happens first.

@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/SchulteDev/Sse-BelMngr-Hermine/hermine"
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager"
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/docintel"
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/importer"
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/spf13/cobra"
@@ -40,7 +42,7 @@ func validateCliArguments(_ *cobra.Command, _ []string) error {
 	}
 
 	absolutePathOfBelegManagerSqLiteDB =
-		filepath.Join(belegManagerDirectoryCliArgument, hermine.BelMngrSqLiteDatabaseFileName)
+		filepath.Join(belegManagerDirectoryCliArgument, belegmanager.DatabaseFileName)
 	if _, err := os.Stat(absolutePathOfBelegManagerSqLiteDB); err != nil {
 		return fmt.Errorf("BelegManager database file %q not accessible: %w", absolutePathOfBelegManagerSqLiteDB, err)
 	}
@@ -65,34 +67,32 @@ func run(cmd *cobra.Command, _ []string) error {
 		return nil
 	}
 
-	belegManagerDirectory, err := os.Open(belegManagerDirectoryCliArgument)
-	if err != nil {
-		return fmt.Errorf("failed to open BelegManager data directory: %w", err)
-	}
-	defer func() { _ = belegManagerDirectory.Close() }()
-
-	sqLiteDB, openErr := hermine.OpenBelegManagerDB(ctx, absolutePathOfBelegManagerSqLiteDB)
+	store, openErr := belegmanager.Open(ctx, belegManagerDirectoryCliArgument)
 	if openErr != nil {
 		return openErr
 	}
 	defer func() {
-		if closeErr := sqLiteDB.Close(); closeErr != nil {
+		if closeErr := store.Close(); closeErr != nil {
 			logger.Warn("Failed to close BelegManager database", slog.Any("error", closeErr))
 		}
 	}()
 
-	backupPath, backupErr := hermine.BackupBelegManagerDB(ctx, sqLiteDB, absolutePathOfBelegManagerSqLiteDB)
+	backupPath, backupErr := store.Backup(ctx)
 	if backupErr != nil {
 		return backupErr
 	}
 	logger.Info("Backed up BelegManager database", slog.String("backup_file", backupPath))
-	if pruneErr := hermine.PruneBelegManagerBackups(ctx, absolutePathOfBelegManagerSqLiteDB, keepBackupsCliArgument); pruneErr != nil {
+	if pruneErr := store.PruneBackups(ctx, keepBackupsCliArgument); pruneErr != nil {
 		logger.Warn("Failed to remove old BelegManager database backups", slog.Any("error", pruneErr))
 	}
 
-	diConfig := hermine.DIConfig{Endpoint: diEndpointCliArgument, Key: diKeyCliArgument, Timeout: diTimeoutCliArgument}
-	if logErr := hermine.ProcessFiles(ctx, sqLiteDB, diConfig, concurrencyCliArgument, belegManagerDirectory, filesToImport); logErr != nil {
+	analyzer := docintel.New(docintel.Config{Endpoint: diEndpointCliArgument, Key: diKeyCliArgument, Timeout: diTimeoutCliArgument})
+	results := importer.New(analyzer, importer.BelegManagerStore{Store: store}, concurrencyCliArgument).Run(ctx, filesToImport)
+	logFilePath, logErr := importer.WriteLogFile(store.DataDir(), time.Now(), results)
+	if logErr != nil {
 		logger.Warn("Failed to write CSV import log", slog.Any("error", logErr))
+	} else {
+		logger.Info("Wrote CSV import log", slog.String("csv_log_file", logFilePath))
 	}
 
 	return nil
