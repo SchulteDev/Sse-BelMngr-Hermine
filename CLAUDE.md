@@ -11,6 +11,13 @@ into the SQLite database of the desktop app "SteuerSparErklärung BelegManager".
   [`docs/adr/`](docs/adr) before reversing a decision; [`README.md`](README.md) for user-visible
   behavior.
 
+## Workflow
+
+- Work on `main` directly: commit and push there; branches and pull requests only when asked.
+- The main session plans, reviews and pushes; it delegates coding tasks (code, tests, tooling) to
+  subagents with a brief naming scope, files and `go tool mage` as the done criterion. A subagent
+  carries out its brief itself.
+
 ## Real data
 
 The maintainer's BelegManager data directory holds tax receipts. Work only on copies of
