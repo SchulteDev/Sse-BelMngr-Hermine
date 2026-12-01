@@ -37,7 +37,7 @@ installs them in the pinned versions with the go.mod Go.
 
 - `make check` passes. Thresholds (`.testcoverage.yml`, `.gremlins.yaml`) only go up: never
   lower one or add an exclusion to get green; write tests.
-- Hooks (`.claude/hooks/`, tested by `make test-hooks`) report lint findings after each Go
+- Hooks (`.claude/hooks/`) report lint findings after each Go
   edit, block Bash commands that could touch real data, and run `make quick` before you stop:
   fix what they report. After a push, run `make sonar` once CI has finished.
 - Engineering philosophy (guard what you fix, YAGNI, comments, docs): `CONTRIBUTING.md`,

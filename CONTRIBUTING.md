@@ -6,8 +6,8 @@ Issues and pull requests are welcome; for larger changes, open an issue first. H
 ## Setup
 
 - **Go** in the version from [`go.mod`](go.mod) (`GOTOOLCHAIN=auto`, the default, downloads it).
-- **GNU make** and **bash** (on Windows: Git Bash); **python3** for `make sonar`, `make test-hooks`
-  and the Claude Code hooks; **shellcheck** for `make shellcheck` (skipped with a hint if missing,
+- **GNU make** and **bash** (on Windows: Git Bash); **python3** for `make sonar` and the Claude
+  Code hooks; **shellcheck** for `make shellcheck` (skipped with a hint if missing,
   always run in CI).
 - `make tools` installs the linters and tools in the versions pinned in the [`Makefile`](Makefile),
   built with the module's Go (a golangci-lint built with an older Go refuses this module).
@@ -57,8 +57,7 @@ test database in a temporary directory, never to real BelegManager data.
 
 ## Claude Code Hooks
 
-[`.claude/settings.json`](.claude/settings.json) wires the hooks in `.claude/hooks/`
-(`make test-hooks` tests them):
+[`.claude/settings.json`](.claude/settings.json) wires the hooks in `.claude/hooks/`:
 
 - Bash commands mentioning the real data directory are blocked; its `env` points the default data
   directory and import glob to a non-existent path, so a run without explicit flags fails.
