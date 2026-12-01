@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 )
 
-// userDocumentsDir returns the user's documents directory: the XDG documents directory ($XDG_DOCUMENTS_DIR or
-// the entry in user-dirs.dirs), else ~/Documents.
 func userDocumentsDir() (string, error) {
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
@@ -26,7 +24,7 @@ func userDocumentsDir() (string, error) {
 	}
 	userDirsFile, openErr := os.Open(filepath.Join(configHome, "user-dirs.dirs")) //nolint:gosec // the user's own configuration directory
 	if openErr != nil {
-		return fallback, nil // no readable user-dirs.dirs: the default applies
+		return fallback, nil
 	}
 	defer func() {
 		_ = userDirsFile.Close()

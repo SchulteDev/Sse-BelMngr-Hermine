@@ -29,33 +29,27 @@ const (
 	e2eResultsPath = "/documentintelligence/documentModels/prebuilt-invoice/analyzeResults/"
 )
 
-// diOutcome is how the fake Document Intelligence completes an analysis.
 type diOutcome int
 
 const (
-	// diSucceeds reports the analysis as running once, then as succeeded with the result of di_result.json.
 	diSucceeds diOutcome = iota
-	// diFails reports the analysis as running once, then as failed.
 	diFails
-	// diPending reports the analysis as running forever.
 	diPending
 )
 
-// fakeDocumentIntelligence implements the asynchronous analyze protocol of the Document Intelligence REST API
-// as used by docintel.Client: POST analyze returns 202 with an Operation-Location, GET on it returns the status.
+// fakeDocumentIntelligence speaks the async analyze protocol: POST returns 202 with an Operation-Location to GET.
 type fakeDocumentIntelligence struct {
-	t *testing.T
-	// succeededResponse is the body of a poll response for a succeeded analysis.
+	t                 *testing.T
 	succeededResponse []byte
 	server            *httptest.Server
 
 	mu      sync.Mutex
 	outcome diOutcome
-	// onPoll is called for every poll request, e.g. to cancel the run while the analysis is pending.
+	// onPoll lets a test cancel the run while the analysis is pending.
 	onPoll          func()
 	analyzeRequests int
 	pollRequests    int
-	// polls counts the poll requests per operation ID.
+	// polls is keyed by operation ID.
 	polls map[string]int
 }
 
@@ -72,7 +66,7 @@ func newFakeDocumentIntelligence(t *testing.T, succeededResponse []byte) *fakeDo
 	return fake
 }
 
-// setOutcome sets how the following analyses complete and resets the request counters.
+// setOutcome also resets the request counters.
 func (f *fakeDocumentIntelligence) setOutcome(outcome diOutcome, onPoll func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -80,7 +74,7 @@ func (f *fakeDocumentIntelligence) setOutcome(outcome diOutcome, onPoll func()) 
 	f.analyzeRequests, f.pollRequests = 0, 0
 }
 
-// requests returns the number of analyze and poll requests since the last setOutcome.
+// requests returns the analyze and poll requests since the last setOutcome.
 func (f *fakeDocumentIntelligence) requests() (int, int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -88,7 +82,6 @@ func (f *fakeDocumentIntelligence) requests() (int, int) {
 	return f.analyzeRequests, f.pollRequests
 }
 
-// checkCommonHeaders asserts what every request of the client must carry.
 func (f *fakeDocumentIntelligence) checkCommonHeaders(r *http.Request) {
 	assert.Equal(f.t, e2eDIKey, r.Header.Get("Ocp-Apim-Subscription-Key"), "%s %s", r.Method, r.URL)
 	assert.Equal(f.t, docintel.APIVersion, r.URL.Query().Get("api-version"), "%s %s", r.Method, r.URL)
@@ -145,19 +138,14 @@ func (f *fakeDocumentIntelligence) handlePoll(w http.ResponseWriter, r *http.Req
 	}
 }
 
-// e2eRun is the outcome of one run of the root command.
 type e2eRun struct {
 	exitCode int
-	// logRows are the Status and Error columns of the rows of the CSV import log (other columns: TestWriteLog).
+	// logRows hold the Status and Error columns of the CSV import log.
 	logRows [][2]string
-	// backups are the database backups written by the run.
 	backups []string
-	// output is what the run printed.
-	output string
+	output  string
 }
 
-// runRootCommand runs the real root command for the files in importDir against the data directory dataDir and
-// Document Intelligence at diEndpoint, and reads the CSV import log and the database backup the run wrote.
 func runRootCommand(ctx context.Context, t *testing.T, importDir, dataDir, diEndpoint string) e2eRun {
 	t.Helper()
 
@@ -203,7 +191,6 @@ func glob(t *testing.T, pattern string) []string {
 	return matches
 }
 
-// newFiles returns the files of after that are not in before.
 func newFiles(before, after []string) []string {
 	return slices.DeleteFunc(after, func(file string) bool { return slices.Contains(before, file) })
 }
@@ -214,7 +201,6 @@ func dumpTables(t *testing.T, dataDir string) map[string][]map[string]any {
 	return bmtest.DumpBmDocTables(t, bmtest.OpenDB(t, dataDir))
 }
 
-// dataDirFiles returns the names of the files in dataDir without the backups and CSV import logs every run adds.
 func dataDirFiles(t *testing.T, dataDir string) []string {
 	t.Helper()
 
@@ -223,15 +209,12 @@ func dataDirFiles(t *testing.T, dataDir string) []string {
 	})
 }
 
-// e2eFixtures are the test data files of the end-to-end test.
 type e2eFixtures struct {
-	// invoice is an example invoice image.
-	invoice string
-	// diResult is the poll response of a succeeded analysis of invoice.
+	invoice  string
 	diResult []byte
 }
 
-// readE2EFixtures reads the fixtures; it must be called before the test changes the working directory.
+// readE2EFixtures must run before the test changes the working directory.
 func readE2EFixtures(t *testing.T) e2eFixtures {
 	t.Helper()
 
@@ -243,8 +226,7 @@ func readE2EFixtures(t *testing.T) e2eFixtures {
 	return e2eFixtures{invoice: string(invoice), diResult: diResult}
 }
 
-// Test_e2e runs whole imports with the real root command against a fake Document Intelligence and a copy of the
-// empty BelegManager database. The subtests build on each other and run in order.
+// Test_e2e's subtests build on each other and run in order.
 func Test_e2e(t *testing.T) {
 	fixtures := readE2EFixtures(t)
 	dataDir := isolateEnvironment(t)

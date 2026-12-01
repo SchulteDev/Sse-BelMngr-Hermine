@@ -16,12 +16,10 @@ import (
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
-// errImportFailures is returned by runImport when documents failed to import; the run itself completed.
+// errImportFailures means the run completed, but documents failed to import.
 var errImportFailures = errors.New("import incomplete")
 
-// runImport backs up the BelegManager database, imports the files matching cfg.FilesToImportGlob and writes the
-// CSV import log. Failures of single files are logged and do not stop the run, but make it return an error
-// wrapping errImportFailures at the end. Files skipped as already imported are no failures.
+// runImport carries on after a file fails and reports the failures only at the end; skipped files are no failures.
 func runImport(ctx context.Context, cmd *cobra.Command, cfg Config) error {
 	logger := newLogger(cmd.OutOrStdout(), cfg.LogLevel)
 	ctx = logctx.With(ctx, logger)
@@ -73,7 +71,6 @@ func runImport(ctx context.Context, cmd *cobra.Command, cfg Config) error {
 	return importFailuresErr(results)
 }
 
-// importFailuresErr returns an error wrapping errImportFailures if any of results failed, else nil.
 func importFailuresErr(results []importer.Result) error {
 	failed := 0
 	for _, result := range results {

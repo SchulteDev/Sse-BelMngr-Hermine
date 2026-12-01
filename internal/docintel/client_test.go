@@ -51,7 +51,6 @@ func TestClient_Analyze_live(t *testing.T) {
 	assert.Equal(t, DocTypeInvoice, diAr.Documents[0].DocType)
 }
 
-// fakeDIServer answers analyze requests with 202 and polling requests with the next of pollResponses.
 type fakeDIServer struct {
 	t              *testing.T
 	analyzeReplies []fakeReply
@@ -60,9 +59,8 @@ type fakeDIServer struct {
 	mu              sync.Mutex
 	analyzeRequests int
 	pollRequests    int
-	// analyzeBodies are the bodies of the analyze requests with their Content-Length.
-	analyzeBodies  [][]byte
-	contentLengths []int64
+	analyzeBodies   [][]byte
+	contentLengths  []int64
 }
 
 type fakeReply struct {
@@ -71,7 +69,6 @@ type fakeReply struct {
 	retryAfter string
 }
 
-// requestCounts returns the number of analyze and polling requests received so far.
 func (f *fakeDIServer) requestCounts() (int, int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -118,7 +115,6 @@ func (f *fakeDIServer) start() *httptest.Server {
 	return server
 }
 
-// newTestDIClient returns a client with short delays, suitable for tests against an httptest.Server.
 func newTestClient(endpoint string) *Client {
 	client := New(Config{Endpoint: endpoint, Key: testDIKey, Timeout: 5 * time.Second})
 	client.pollInterval = time.Millisecond
@@ -127,7 +123,7 @@ func newTestClient(endpoint string) *Client {
 	return client
 }
 
-// recordSleeps replaces the client's sleep by an immediately returning one that records the requested delays.
+// recordSleeps makes the client's sleep return at once.
 func recordSleeps(client *Client) *[]time.Duration {
 	var sleeps []time.Duration
 	client.sleep = func(ctx context.Context, d time.Duration) error {
@@ -421,7 +417,6 @@ func TestClient_retriesWithExponentialBackoff(t *testing.T) {
 	assertDelayWithJitter(t, 3*time.Second, (*sleeps)[2])
 }
 
-// roundTripperFunc adapts a function to http.RoundTripper.
 type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }

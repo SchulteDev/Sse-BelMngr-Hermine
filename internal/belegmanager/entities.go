@@ -30,7 +30,6 @@ type Entity struct {
 	TimestampLastSync *string `db:"timestampLastSync"` // TEXT, nullable
 }
 
-// IsDeleted reports whether the entity was deleted in BelegManager.
 func (e Entity) IsDeleted() bool {
 	return e.DeleteState != nil && *e.DeleteState != 0
 }
@@ -67,18 +66,15 @@ type Category struct {
 	Entity
 }
 
-// BelegData holds the values of a Beleg to create or update.
 type BelegData struct {
 	// Name is the title shown in BelegManager.
-	Name string
-	// Number is the invoice number.
+	Name   string
 	Number string
-	// Date is the invoice date as YYYY-MM-DD, or nil if unknown.
+	// Date is YYYY-MM-DD.
 	Date *string
-	// Amount is the gross amount, or nil if unknown.
+	// Amount is gross.
 	Amount *float64
-	// VAT is the VAT rate in percent, or nil if unknown.
-	VAT *float64
-	// Comment is a free text.
+	// VAT is the rate in percent.
+	VAT     *float64
 	Comment string
 }

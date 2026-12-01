@@ -17,7 +17,6 @@ import (
 
 var errInjected = errors.New("injected database failure")
 
-// failingQueryer passes the first succeeding calls on to q and fails every later call with errInjected.
 type failingQueryer struct {
 	q          queryer
 	succeeding int
@@ -57,14 +56,11 @@ func (f *failingQueryer) next() error {
 	return nil
 }
 
-// TestTx_databaseFailureLeavesNothingBehind lets every database call of an import fail in turn: the import must
-// report the failure, and the rollback must leave the database and the data directory as they were.
+// TestTx_databaseFailureLeavesNothingBehind lets every database call of an import fail in turn.
 func TestTx_databaseFailureLeavesNothingBehind(t *testing.T) {
 	const content = "invoice content"
 	scenarios := []struct {
-		name string
-		// given prepares the data directory before the import under test and returns the unassigned asset to
-		// link, if any.
+		name  string
 		given func(t *testing.T, store *Store) *Asset
 	}{
 		{name: "new file", given: func(*testing.T, *Store) *Asset { return nil }},
@@ -107,8 +103,7 @@ func TestTx_databaseFailureLeavesNothingBehind(t *testing.T) {
 	}
 }
 
-// importWithFailingDatabase imports filePath like importInTx, but only the first succeeding database calls
-// succeed. It returns the number of database calls and the error of the import; on error it rolls back.
+// importWithFailingDatabase returns the number of database calls the import made.
 func importWithFailingDatabase(t *testing.T, store *Store, filePath string, unassigned *Asset, succeeding int) (int, error) {
 	t.Helper()
 

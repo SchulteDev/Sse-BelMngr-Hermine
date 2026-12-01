@@ -35,7 +35,6 @@ const (
 
 var errBelegNotFound = errors.New("BmDoc_Beleg not found")
 
-// repository runs the queries on the BmDoc_* tables.
 type repository struct {
 	q   queryer
 	now func() time.Time
@@ -65,7 +64,6 @@ func (r *repository) createIgnoreLink(ctx context.Context, sourceUUID, targetUUI
 	return nil
 }
 
-// findAssetsByFileName returns the assets whose name or internalPath is fileName, oldest first.
 func (r *repository) findAssetsByFileName(ctx context.Context, fileName string) ([]*Asset, error) {
 	assets := make([]*Asset, 0)
 	if err := r.q.SelectContext(ctx, &assets, selectBmDocAssetByFileNameQuery, fileName, fileName); err != nil {

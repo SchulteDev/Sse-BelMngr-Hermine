@@ -15,20 +15,16 @@ import (
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/docintel"
 )
 
-// Values of the Status column of the CSV import log.
 const (
 	statusImported = "imported"
 	statusSkipped  = "skipped"
 	statusFailed   = "failed"
 )
 
-// LogFileName returns the name of the CSV import log of the run at t, e.g. _import-log-20261201093000.123.csv.
 func LogFileName(t time.Time) string {
 	return fmt.Sprintf("_import-log-%s.csv", t.Format(belegmanager.RunTimestampLayout))
 }
 
-// WriteLogFile writes the CSV import log of results into dir, named after t (see LogFileName), and returns its path.
-// An existing file is not overwritten.
 func WriteLogFile(dir string, t time.Time, results []Result) (string, error) {
 	logFilePath := filepath.Join(dir, LogFileName(t))
 	logFile, err := os.OpenFile(logFilePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -44,8 +40,6 @@ func WriteLogFile(dir string, t time.Time, results []Result) (string, error) {
 	return logFilePath, nil
 }
 
-// WriteLog writes results as CSV with a header row to w. The Status column is imported, skipped (already imported
-// unchanged) or failed; the Error column holds the error message of failed rows.
 func WriteLog(w io.Writer, results []Result) error {
 	header := []string{"OriginalPath", "BelegID", "BelegName", "BelegDate", docintel.FieldInvoiceTotal, "InvoiceTotalConfidence", "VatRate", "Status", "Error"}
 	rows := make([][]string, len(results))
@@ -68,7 +62,6 @@ func (r Result) csvLogRow() []string {
 	return slices.Concat([]string{r.File}, belegColumns, documentColumns, []string{r.status(), errorMessage})
 }
 
-// status returns the value of the Status column.
 func (r Result) status() string {
 	switch {
 	case r.Err != nil:

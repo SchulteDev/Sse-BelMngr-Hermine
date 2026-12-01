@@ -17,9 +17,7 @@ import (
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager"
 )
 
-// isolateEnvironment runs the test in an empty working directory (no .env), with a fresh home directory and
-// without configuration environment variables, and returns a data directory containing a BelegManager database
-// file.
+// isolateEnvironment hides the developer's .env, home directory and configuration variables from the test.
 func isolateEnvironment(t *testing.T) string {
 	t.Helper()
 
@@ -37,7 +35,6 @@ func isolateEnvironment(t *testing.T) string {
 	return dataDir
 }
 
-// executeForConfig executes the root command with args and returns the configuration it would run with.
 func executeForConfig(t *testing.T, args ...string) (Config, error) {
 	t.Helper()
 

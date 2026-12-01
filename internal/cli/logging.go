@@ -6,7 +6,6 @@ import (
 	"time"
 )
 
-// newLogger returns a text logger writing to w that logs from level on, with the time of day only.
 func newLogger(w io.Writer, level slog.Level) *slog.Logger {
 	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{
 		Level: level,

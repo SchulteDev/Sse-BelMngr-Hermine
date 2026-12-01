@@ -1,6 +1,5 @@
-// Package bmtest holds test helpers for a BelegManager data directory: copies of the empty fixture
-// database, a second connection to inspect it, and listings of its tables and files. It is used only by
-// tests; it does not import belegmanager, so that belegmanager's own tests can use it too.
+// Package bmtest holds test helpers for a BelegManager data directory; it does not import belegmanager, so that
+// belegmanager's own tests can use it.
 package bmtest
 
 import (
@@ -15,10 +14,10 @@ import (
 	_ "modernc.org/sqlite" // database driver
 )
 
-// databaseFileName is belegmanager.DatabaseFileName.
+// databaseFileName duplicates belegmanager.DatabaseFileName, which bmtest cannot import.
 const databaseFileName = "BelegManager.db4"
 
-// CopyEmptyDatabase copies the empty BelegManager database (schema 22003) into dataDir and returns the copy's path.
+// CopyEmptyDatabase copies the empty fixture database (schema 22003).
 func CopyEmptyDatabase(t *testing.T, dataDir string) string {
 	t.Helper()
 
@@ -30,8 +29,7 @@ func CopyEmptyDatabase(t *testing.T, dataDir string) string {
 	return WriteFile(t, dataDir, databaseFileName, string(content))
 }
 
-// OpenDB opens a connection to the database in dataDir, creating the file if missing, and closes it at the end of
-// the test.
+// OpenDB creates the database file if it is missing.
 func OpenDB(t *testing.T, dataDir string) *sqlx.DB {
 	t.Helper()
 
@@ -42,7 +40,7 @@ func OpenDB(t *testing.T, dataDir string) *sqlx.DB {
 	return db
 }
 
-// DumpBmDocTables returns all rows of the tables an import writes, by table, ordered by id.
+// DumpBmDocTables dumps the tables an import writes.
 func DumpBmDocTables(t *testing.T, db *sqlx.DB) map[string][]map[string]any {
 	t.Helper()
 
@@ -71,7 +69,6 @@ func dumpTable(t *testing.T, db *sqlx.DB, table string) []map[string]any {
 	return dump
 }
 
-// DataDirFiles returns the names of the files in dir, sorted.
 func DataDirFiles(t *testing.T, dir string) []string {
 	t.Helper()
 
@@ -85,7 +82,6 @@ func DataDirFiles(t *testing.T, dir string) []string {
 	return names
 }
 
-// WriteFile writes content to the file name in dir and returns its path.
 func WriteFile(t *testing.T, dir, name, content string) string {
 	t.Helper()
 

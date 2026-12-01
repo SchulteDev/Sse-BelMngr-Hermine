@@ -9,16 +9,14 @@ import (
 	"strings"
 )
 
-// XDG user directories (https://www.freedesktop.org/wiki/Software/xdg-user-dirs/), not used on Windows.
+// See https://www.freedesktop.org/wiki/Software/xdg-user-dirs/.
 const (
 	xdgDocumentsDirKey  = "XDG_DOCUMENTS_DIR"
 	xdgHomePrefix       = "$HOME"
 	xdgHomePrefixBraces = "${HOME}"
 )
 
-// parseXDGDocumentsDir extracts XDG_DOCUMENTS_DIR from the content of a user-dirs.dirs file
-// (see https://www.freedesktop.org/wiki/Software/xdg-user-dirs/), e.g. `XDG_DOCUMENTS_DIR="$HOME/Dokumente"`.
-// Values are either relative to $HOME or absolute paths.
+// parseXDGDocumentsDir accepts values relative to $HOME or absolute, e.g. `XDG_DOCUMENTS_DIR="$HOME/Dokumente"`.
 func parseXDGDocumentsDir(r io.Reader, homeDir string) (string, bool) {
 	documentsDir, found := "", false
 

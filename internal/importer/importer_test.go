@@ -32,14 +32,12 @@ const (
 	testVendor             = "Vendor"
 )
 
-// analyzerFunc adapts a function to Analyzer.
 type analyzerFunc func(ctx context.Context, filePath string) (*docintel.AnalyzeResult, error)
 
 func (f analyzerFunc) Analyze(ctx context.Context, filePath string) (*docintel.AnalyzeResult, error) {
 	return f(ctx, filePath)
 }
 
-// fixtureAnalyzer returns the analysis of the example invoice for every file.
 func fixtureAnalyzer(t *testing.T) analyzerFunc {
 	t.Helper()
 
@@ -53,12 +51,10 @@ func fixtureAnalyzer(t *testing.T) analyzerFunc {
 	return staticAnalyzer(status.AnalyzeResult)
 }
 
-// staticAnalyzer returns result for every file.
 func staticAnalyzer(result *docintel.AnalyzeResult) analyzerFunc {
 	return func(context.Context, string) (*docintel.AnalyzeResult, error) { return result, nil }
 }
 
-// countingAnalyzer passes every call on to analyzer and counts the calls.
 func countingAnalyzer(analyzer analyzerFunc, calls *atomic.Int32) analyzerFunc {
 	return func(ctx context.Context, filePath string) (*docintel.AnalyzeResult, error) {
 		calls.Add(1)
@@ -66,7 +62,6 @@ func countingAnalyzer(analyzer analyzerFunc, calls *atomic.Int32) analyzerFunc {
 	}
 }
 
-// invoiceResult returns an analysis with one document per docType, each with vendor, customer and invoice ID.
 func invoiceResult(docTypes ...string) *docintel.AnalyzeResult {
 	result := &docintel.AnalyzeResult{}
 	for _, docType := range docTypes {
@@ -83,7 +78,6 @@ func invoiceResult(docTypes ...string) *docintel.AnalyzeResult {
 	return result
 }
 
-// openBelegManagerStore copies the empty BelegManager database into a new data directory and opens it.
 func openBelegManagerStore(t *testing.T) *belegmanager.Store {
 	t.Helper()
 
@@ -96,14 +90,12 @@ func openBelegManagerStore(t *testing.T) *belegmanager.Store {
 	return store
 }
 
-// openDatabase opens a second connection to the database of store, for setting up and checking its contents.
 func openDatabase(t *testing.T, store *belegmanager.Store) *sqlx.DB {
 	t.Helper()
 
 	return bmtest.OpenDB(t, store.DataDir())
 }
 
-// countRows returns the number of rows in table.
 func countRows(t *testing.T, db *sqlx.DB, table string) int {
 	t.Helper()
 
@@ -113,7 +105,6 @@ func countRows(t *testing.T, db *sqlx.DB, table string) int {
 	return count
 }
 
-// linkedCategories returns the names of the categories linked to beleg.
 func linkedCategories(t *testing.T, db *sqlx.DB, beleg *belegmanager.Beleg) []string {
 	t.Helper()
 
@@ -133,15 +124,13 @@ func linkedCategories(t *testing.T, db *sqlx.DB, beleg *belegmanager.Beleg) []st
 	return names
 }
 
-// writeInputFile writes a file to import into a new temporary directory and returns its path.
 func writeInputFile(t *testing.T, name, content string) string {
 	t.Helper()
 
 	return bmtest.WriteFile(t, t.TempDir(), name, content)
 }
 
-// TestImporter_Run_belegManager imports the example invoice into the empty BelegManager database twice:
-// the first run analyzes it and creates the Beleg, the second one skips it without analysis.
+// TestImporter_Run_belegManager imports twice: the second run skips the file without analysis.
 func TestImporter_Run_belegManager(t *testing.T) {
 	store := openBelegManagerStore(t)
 	db := openDatabase(t, store)
@@ -195,8 +184,7 @@ func TestImporter_Run_importsDocument(t *testing.T) {
 	assert.FileExists(t, filepath.Join(store.DataDir(), testFile))
 }
 
-// TestImporter_Run_rollsBackOnError fails the import after the file was copied and the Beleg and the customer
-// category were written: the vendor's category is deleted in BelegManager.
+// TestImporter_Run_rollsBackOnError fails at the vendor's category, which is deleted in BelegManager.
 func TestImporter_Run_rollsBackOnError(t *testing.T) {
 	store := openBelegManagerStore(t)
 	db := openDatabase(t, store)
@@ -235,8 +223,7 @@ func TestImporter_Run_skipsNonInvoices(t *testing.T) {
 	assert.Equal(t, 1, countRows(t, openDatabase(t, store), "BmDoc_Beleg"), "only the invoice is imported")
 }
 
-// TestImporter_Run_singleWriter imports many files concurrently: all of them must be imported without errors
-// such as "database is locked".
+// TestImporter_Run_singleWriter must not fail with "database is locked".
 func TestImporter_Run_singleWriter(t *testing.T) {
 	const fileCount = 8
 	store := openBelegManagerStore(t)
@@ -301,7 +288,6 @@ func TestImporter_Run_skipsCategoriesWithoutName(t *testing.T) {
 	assert.Equal(t, []string{testVendor}, linkedCategories(t, openDatabase(t, store), results[0].Beleg), "only the vendor is linked")
 }
 
-// TestImporter_Run_skipsAlreadyImportedFile runs an imported and a new file: only the new one is analyzed.
 func TestImporter_Run_skipsAlreadyImportedFile(t *testing.T) {
 	store := openBelegManagerStore(t)
 	importedFile := writeInputFile(t, testFile, "invoice")
@@ -321,8 +307,6 @@ func TestImporter_Run_skipsAlreadyImportedFile(t *testing.T) {
 	assert.EqualValues(t, 1, analyzeCalls.Load(), "only the new file is analyzed")
 }
 
-// TestImporter_Run_linksUnassignedAsset imports a file BelegManager already holds without a Beleg: the new Beleg is
-// linked to that asset, and the file is not copied again.
 func TestImporter_Run_linksUnassignedAsset(t *testing.T) {
 	store := openBelegManagerStore(t)
 	db := openDatabase(t, store)
@@ -346,8 +330,7 @@ func TestImporter_Run_linksUnassignedAsset(t *testing.T) {
 	assert.Equal(t, 1, linkedAssets)
 }
 
-// TestImporter_Run_lookupFailureFailsFile removes an imported file before it is imported again: the lookup cannot
-// compare its content.
+// TestImporter_Run_lookupFailureFailsFile removes the imported copy, so that the lookup cannot compare content.
 func TestImporter_Run_lookupFailureFailsFile(t *testing.T) {
 	store := openBelegManagerStore(t)
 	filePath := writeInputFile(t, testFile, "invoice")
@@ -365,7 +348,6 @@ func TestImporter_Run_lookupFailureFailsFile(t *testing.T) {
 	assert.EqualValues(t, 1, analyzeCalls.Load(), "a file must not be analyzed if the lookup failed")
 }
 
-// TestImporter_Run_fileRemovedDuringAnalysis fails the import because the file cannot be copied anymore.
 func TestImporter_Run_fileRemovedDuringAnalysis(t *testing.T) {
 	store := openBelegManagerStore(t)
 	analyzer := analyzerFunc(func(_ context.Context, filePath string) (*docintel.AnalyzeResult, error) {
@@ -382,8 +364,6 @@ func TestImporter_Run_fileRemovedDuringAnalysis(t *testing.T) {
 	assert.Zero(t, countRows(t, db, "BmDoc_Beleg"))
 }
 
-// TestImporter_Run_importWaitsForTheDatabase cancels the run while another file holds the database after the
-// analysis.
 func TestImporter_Run_importWaitsForTheDatabase(t *testing.T) {
 	store := openBelegManagerStore(t)
 	ctx, cancel := context.WithCancel(t.Context())

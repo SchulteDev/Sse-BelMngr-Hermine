@@ -15,16 +15,12 @@ import (
 )
 
 const (
-	// maxCopyNames bounds the names copyFileIntoRoot tries for one file.
 	maxCopyNames = 100
-	// copyFileMode is the mode of the copies, independent of the source: a read-only source (attribute on
-	// Windows) must not make the copy undeletable for a rollback or BelegManager.
+	// copyFileMode ignores the source's mode: a read-only source (Windows attribute) must not make the copy undeletable.
 	copyFileMode = 0o600
 )
 
-// copyFileIntoRoot copies filePath into the directory root and returns the name of the copy. If a file with
-// the same name already exists there, the timestamp now is appended to the name of the copy, and if that is
-// taken too, a counter: invoice.pdf, invoice_<now>.pdf, invoice_<now>_2.pdf, invoice_<now>_3.pdf, ...
+// copyFileIntoRoot never overwrites: a taken name becomes invoice_<now>.pdf, then invoice_<now>_2.pdf, ...
 func copyFileIntoRoot(ctx context.Context, filePath string, root *os.Root, now time.Time) (string, error) {
 	source, err := os.Open(filePath)
 	if err != nil {
@@ -34,8 +30,7 @@ func copyFileIntoRoot(ctx context.Context, filePath string, root *os.Root, now t
 	return copyIntoRoot(ctx, source, filePath, root, now)
 }
 
-// copyIntoRoot is copyFileIntoRoot for source, the opened file at filePath; it closes source. If it fails,
-// closing source included, it leaves no copy behind.
+// copyIntoRoot closes source and leaves no copy behind on any error, a failing Close of source included.
 func copyIntoRoot(ctx context.Context, source io.ReadCloser, filePath string, root *os.Root, now time.Time) (string, error) {
 	fileName, copyErr := writeUnderFreeName(ctx, source, filepath.Base(filePath), root, now)
 	closeErr := source.Close()
@@ -52,7 +47,6 @@ func copyIntoRoot(ctx context.Context, source io.ReadCloser, filePath string, ro
 	return fileName, nil
 }
 
-// writeUnderFreeName writes the content of r into root under the first free name (see copyName) and returns it.
 func writeUnderFreeName(ctx context.Context, r io.Reader, baseName string, root *os.Root, now time.Time) (string, error) {
 	for attempt := range maxCopyNames {
 		fileName := copyName(baseName, now, attempt)
@@ -66,7 +60,6 @@ func writeUnderFreeName(ctx context.Context, r io.Reader, baseName string, root 
 	return "", fmt.Errorf("%d names tried, all taken: %w", maxCopyNames, os.ErrExist)
 }
 
-// copyName returns the name of the copy of a file named baseName for the 0-based attempt.
 func copyName(baseName string, now time.Time, attempt int) string {
 	if attempt == 0 {
 		return baseName
@@ -80,8 +73,7 @@ func copyName(baseName string, now time.Time, attempt int) string {
 	return baseName[:len(baseName)-len(ext)] + suffix + ext
 }
 
-// writeNewFile writes the content of r to name within root, with copyFileMode. It returns an error matching
-// os.ErrExist, without reading r, if name already exists; a partially written file is removed again.
+// writeNewFile returns os.ErrExist without reading r, so that the caller can retry r under another name.
 func writeNewFile(root *os.Root, name string, r io.Reader) error {
 	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, copyFileMode)
 	if err != nil {

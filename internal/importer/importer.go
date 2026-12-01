@@ -18,35 +18,26 @@ import (
 )
 
 var (
-	// ErrNotAnInvoice is returned for analyzed documents that Document Intelligence did not classify as invoice.
 	ErrNotAnInvoice = errors.New("document is not an invoice")
-	// ErrNoDocument is returned for files in which Document Intelligence recognized no document.
-	ErrNoDocument = errors.New("no document recognized")
-	// ErrMultipleInvoices is returned for every invoice of a file after the first one: a file is stored as one
-	// BelegManager asset, which belongs to one Beleg.
+	ErrNoDocument   = errors.New("no document recognized")
+	// ErrMultipleInvoices exists because a file is stored as one BelegManager asset, which belongs to one Beleg.
 	ErrMultipleInvoices = errors.New("file contains more than one invoice, only the first one is imported")
 )
 
-// Analyzer analyzes a document file, e.g. *docintel.Client.
 type Analyzer interface {
 	Analyze(ctx context.Context, filePath string) (*docintel.AnalyzeResult, error)
 }
 
 // Result is the outcome for one document of a file, or for the file if it could not be analyzed.
 type Result struct {
-	// File is the path of the imported file.
-	File string
-	// Document is the analyzed document, nil if the analysis failed.
+	File     string
 	Document *docintel.Document
-	// Beleg is the created Beleg (the existing one if Skipped), nil if the import failed.
-	Beleg *belegmanager.Beleg
-	// Skipped reports that the file was already imported unchanged and was not analyzed again.
+	// Beleg is the existing one if Skipped.
+	Beleg   *belegmanager.Beleg
 	Skipped bool
-	// Err is the reason the analysis or the import failed.
-	Err error
+	Err     error
 }
 
-// Importer analyzes files and imports them into BelegManager.
 type Importer struct {
 	analyzer    Analyzer
 	store       *belegmanager.Store
@@ -55,13 +46,11 @@ type Importer struct {
 	dbSem chan struct{}
 }
 
-// New returns an Importer analyzing at most concurrency files at a time.
 func New(analyzer Analyzer, store *belegmanager.Store, concurrency int) *Importer {
 	return &Importer{analyzer: analyzer, store: store, concurrency: max(concurrency, 1), dbSem: make(chan struct{}, 1)}
 }
 
-// Run analyzes and imports files and returns the results in the order of files. Files already imported unchanged
-// are skipped without analysis. Failures are logged per file and reported in the results.
+// Run returns the results in the order of files.
 func (im *Importer) Run(ctx context.Context, files []string) []Result {
 	resultsPerFile := make([][]Result, len(files))
 
@@ -83,8 +72,7 @@ func (im *Importer) Run(ctx context.Context, files []string) []Result {
 	return results
 }
 
-// processFile analyzes and imports one file, unless it is already imported unchanged. It is the boundary where
-// per-file failures are logged.
+// processFile is the boundary where per-file failures are logged.
 func (im *Importer) processFile(ctx context.Context, rawFilePath string) []Result {
 	filePath := filepath.Clean(rawFilePath)
 	fileLogger := logctx.From(ctx).With(slog.String("file", filePath))
@@ -138,7 +126,6 @@ func (im *Importer) processFile(ctx context.Context, rawFilePath string) []Resul
 	return results
 }
 
-// findImported runs belegmanager.Store.FindImported with exclusive database access.
 func (im *Importer) findImported(ctx context.Context, filePath string) (*belegmanager.Beleg, *belegmanager.Asset, error) {
 	if err := im.acquireDatabase(ctx); err != nil {
 		return nil, nil, err
@@ -148,7 +135,6 @@ func (im *Importer) findImported(ctx context.Context, filePath string) (*belegma
 	return im.store.FindImported(ctx, filePath)
 }
 
-// acquireDatabase waits for exclusive database access, see dbSem. The caller must call releaseDatabase.
 func (im *Importer) acquireDatabase(ctx context.Context) error {
 	select {
 	case im.dbSem <- struct{}{}:
@@ -162,9 +148,6 @@ func (im *Importer) releaseDatabase() {
 	<-im.dbSem
 }
 
-// importDocument imports one analyzed document within a single transaction, linking its Beleg to unassigned if
-// given. On any error the transaction is rolled back, which also removes a file already copied into the
-// BelegManager directory.
 func (im *Importer) importDocument(ctx context.Context, filePath string, document *docintel.Document, unassigned *belegmanager.Asset) (_ *belegmanager.Beleg, err error) {
 	if !document.IsInvoice() {
 		return nil, fmt.Errorf("%w, but %q", ErrNotAnInvoice, document.DocType)
@@ -179,7 +162,7 @@ func (im *Importer) importDocument(ctx context.Context, filePath string, documen
 	if err != nil {
 		return nil, err
 	}
-	// Rolls back on every error path and on panic; after a successful Commit it does nothing.
+	// Rollback is a no-op after a successful Commit.
 	defer func() { err = errors.Join(err, tx.Rollback()) }()
 
 	beleg, err := importInTx(ctx, tx, filePath, document, unassigned)
@@ -191,7 +174,6 @@ func (im *Importer) importDocument(ctx context.Context, filePath string, documen
 	return beleg, nil
 }
 
-// importInTx creates the Beleg of document, links its categories and commits tx.
 func importInTx(ctx context.Context, tx *belegmanager.Tx, filePath string, document *docintel.Document, unassigned *belegmanager.Asset) (*belegmanager.Beleg, error) {
 	beleg, err := tx.CreateBeleg(ctx, filePath, belegData(document), unassigned)
 	if err != nil {
@@ -204,7 +186,7 @@ func importInTx(ctx context.Context, tx *belegmanager.Tx, filePath string, docum
 	for _, category := range categories {
 		categoryName := document.ContentCommaSeparated(category.field)
 		if categoryName == "" {
-			continue // no category without a name
+			continue
 		}
 		if err := tx.LinkCategory(ctx, categoryName, beleg); err != nil {
 			return nil, fmt.Errorf("failed to link %s category: %w", category.label, err)

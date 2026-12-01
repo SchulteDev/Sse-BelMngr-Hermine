@@ -117,7 +117,6 @@ func openRoot(t *testing.T, dir string) *os.Root {
 	return root
 }
 
-// failingCloser reads like its Reader, but fails to close.
 type failingCloser struct{ io.Reader }
 
 func (failingCloser) Close() error { return errInjected }

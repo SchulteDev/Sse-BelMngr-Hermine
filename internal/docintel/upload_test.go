@@ -19,8 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestClient_slowUploadIsNotCutOff uploads a file that the fake server reads slowly, far longer than
-// responseHeaderTimeout, in fake time: as long as the upload progresses, no timeout but --di-timeout applies.
+// TestClient_slowUploadIsNotCutOff: an upload far longer than responseHeaderTimeout is bounded by --di-timeout only.
 func TestClient_slowUploadIsNotCutOff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const chunk, readDelay = 4096, 10 * time.Second
@@ -57,8 +56,7 @@ func TestClient_slowUploadIsNotCutOff(t *testing.T) {
 	})
 }
 
-// serveSlowly answers one analyze request on conn, reading its body in chunks with a delay before each, and one
-// polling request with a succeeded analysis. It returns the number of body bytes read and closes conn.
+// serveSlowly returns the number of body bytes read and closes conn.
 func serveSlowly(conn net.Conn, chunk int, readDelay time.Duration) (int, error) {
 	reader := bufio.NewReader(conn)
 	bodyBytes, err := readSlowly(reader, chunk, readDelay)
@@ -75,8 +73,6 @@ func serveSlowly(conn net.Conn, chunk int, readDelay time.Duration) (int, error)
 	return bodyBytes, errors.Join(err, conn.Close())
 }
 
-// readSlowly reads a request from reader and its body in chunks with a delay before each, and returns the number
-// of body bytes.
 func readSlowly(reader *bufio.Reader, chunk int, readDelay time.Duration) (int, error) {
 	request, err := http.ReadRequest(reader)
 	if err != nil {

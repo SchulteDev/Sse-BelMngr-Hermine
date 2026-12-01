@@ -132,8 +132,7 @@ func TestStore_PruneBackups(t *testing.T) {
 		"BelegManager-schultedevbackup-20200101000000.txt",
 		"Other-schultedevbackup-20200101000000.db4",
 	}
-	// Created in non-chronological order, so that sorting by name in the directory listing is not relied upon;
-	// names with seconds only are those of older versions.
+	// Not chronological, so that the listing's name order is not relied upon; seconds-only names are older versions'.
 	backups := []string{
 		"BelegManager-schultedevbackup-20261201093015.456.db4",
 		"BelegManager-schultedevbackup-20240101000000.db4",
@@ -183,7 +182,6 @@ func execOnDatabase(t *testing.T, dataDir, query string) {
 	require.NoError(t, execErr)
 }
 
-// openStore opens the BelegManager database in dataDir and closes it at the end of the test.
 func openStore(t *testing.T, dataDir string) *Store {
 	t.Helper()
 

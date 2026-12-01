@@ -23,70 +23,60 @@ import (
 )
 
 const (
-	// modelID See https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/model-overview for a list of all models.
+	// modelID is one of https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/model-overview.
 	modelID = "prebuilt-invoice"
 
-	// APIVersion is the Document Intelligence REST API version this client speaks.
 	APIVersion = "2024-11-30"
 
 	defaultPollInterval = 1 * time.Second
 	defaultMaxBackoff   = 30 * time.Second
-	// responseHeaderTimeout bounds the wait for a response after the request was sent, so that a hung request
-	// is retried. Nothing bounds a single request as a whole: a slow upload must not be cut off.
+	// responseHeaderTimeout retries a hung request; nothing bounds a whole request, so a slow upload is not cut off.
 	responseHeaderTimeout = 30 * time.Second
 	// maxRetryAfter caps a Retry-After of the server, so that a bogus value cannot stall the run.
 	maxRetryAfter         = time.Minute
 	maxErrorBodyBytes     = 1024
-	jitterFractionDivisor = 5 // jitter adds up to 1/5 (20 %) of a delay
+	jitterFractionDivisor = 5
 	truncationSuffix      = "..."
 )
 
 var (
-	// ErrAnalysisFailed is returned when Document Intelligence reports the analysis as failed or canceled.
-	ErrAnalysisFailed = errors.New("document analysis failed")
-	// ErrUnexpectedResponse is returned for responses that neither indicate success nor a retryable condition.
+	// ErrAnalysisFailed also covers an analysis that Document Intelligence reports as canceled.
+	ErrAnalysisFailed     = errors.New("document analysis failed")
 	ErrUnexpectedResponse = errors.New("unexpected Document Intelligence response")
 )
 
-// HTTPError is returned for non-retryable HTTP error statuses, e.g. 400, 401, 403 or 404.
+// HTTPError is returned for non-retryable statuses, e.g. 400, 401, 403 or 404.
 type HTTPError struct {
-	// StatusCode is the HTTP status code of the response.
 	StatusCode int
-	// Body is the (possibly truncated) response body.
+	// Body is possibly truncated.
 	Body string
 }
 
-// Error implements the error interface.
 func (e *HTTPError) Error() string {
 	return fmt.Sprintf("Document Intelligence request failed with HTTP status %d: %s", e.StatusCode, e.Body)
 }
 
-// Config configures the access to Azure AI Document Intelligence.
 type Config struct {
-	// Endpoint is the resource endpoint, e.g. https://<name>.cognitiveservices.azure.com.
 	Endpoint string
-	// Key is the resource key, sent as Ocp-Apim-Subscription-Key.
-	Key string
-	// Timeout is the overall deadline for analyzing one document (upload and polling). <= 0 means no deadline.
+	Key      string
+	// Timeout covers upload and polling of one document; <= 0 means none.
 	Timeout time.Duration
 }
 
-// Client talks to the Azure AI Document Intelligence REST API. It is safe for concurrent use.
+// Client is safe for concurrent use.
 type Client struct {
 	hc       *http.Client
 	endpoint string
 	key      string
-	// timeout is the overall deadline for analyzing one document; <= 0 means no deadline.
-	timeout time.Duration
-	// pollInterval is the delay between status polls and the base delay of the retry backoff.
+	timeout  time.Duration
+	// pollInterval is also the base delay of the retry backoff.
 	pollInterval time.Duration
-	// maxBackoff caps the exponential retry backoff (not a server provided Retry-After).
+	// maxBackoff does not cap a server's Retry-After.
 	maxBackoff time.Duration
-	// sleep waits for d or until ctx is done; replaceable in tests.
+	// sleep is a field so that tests can replace it.
 	sleep func(ctx context.Context, d time.Duration) error
 }
 
-// New returns a client for the Document Intelligence resource described by cfg.
 func New(cfg Config) *Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone() //nolint:forcetypeassert // net/http declares it so
 	transport.ResponseHeaderTimeout = responseHeaderTimeout
@@ -102,15 +92,12 @@ func New(cfg Config) *Client {
 	}
 }
 
-// response is a fully read HTTP response.
 type response struct {
 	statusCode int
 	header     http.Header
 	body       []byte
 }
 
-// Analyze submits the document at filePath to the prebuilt-invoice model and waits for the analysis to complete.
-// Retryable failures (transport errors, 408, 429, 5xx) are retried until the configured timeout or ctx ends.
 func (c *Client) Analyze(ctx context.Context, filePath string) (*AnalyzeResult, error) {
 	if c.timeout > 0 {
 		var cancel context.CancelFunc
@@ -173,8 +160,7 @@ func (c *Client) enqueueAnalysis(ctx context.Context, filePath string) (*url.URL
 	return operationURL, nil
 }
 
-// newUploadRequest returns a POST request streaming the file at filePath as body. The file is opened anew for
-// every request, so that retries send the whole file again; the transport closes it after sending.
+// newUploadRequest opens the file anew for every request, so that retries send the whole file again.
 func newUploadRequest(ctx context.Context, url, filePath string) (*http.Request, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
@@ -227,8 +213,7 @@ func (c *Client) pollUntilCompletion(ctx context.Context, pollingURL *url.URL) (
 	}
 }
 
-// evaluatePollResponse returns done=true with the status once the analysis succeeded, or an error if it failed,
-// was canceled or the response is unexpected. done=false means the analysis is still in progress.
+// evaluatePollResponse returns done=false while the analysis is in progress.
 func evaluatePollResponse(ctx context.Context, resp *response) (*analysisStatus, bool, error) {
 	if resp.statusCode != http.StatusOK {
 		return nil, false, fmt.Errorf("%w: polling returned HTTP status %d: %s", ErrUnexpectedResponse, resp.statusCode, truncateBody(resp.body))
@@ -255,10 +240,7 @@ func evaluatePollResponse(ctx context.Context, resp *response) (*analysisStatus,
 	return nil, false, nil
 }
 
-// doWithRetry sends the request created by newRequest until the response is not retryable. Transport errors,
-// 408, 429 and 5xx responses are retried with exponential backoff and jitter, or after a longer Retry-After.
-// Other 4xx responses are returned as *HTTPError, permanent transport errors (see isPermanent) as they are.
-// Retrying ends when ctx is done; the error then includes the error of the last attempt.
+// doWithRetry retries transport errors, 408, 429 and 5xx until ctx is done; other 4xx become *HTTPError.
 func (c *Client) doWithRetry(ctx context.Context, newRequest func(ctx context.Context) (*http.Request, error)) (*response, error) {
 	var lastErr error
 	for attempt := 0; ; attempt++ {
@@ -298,7 +280,6 @@ func (c *Client) doWithRetry(ctx context.Context, newRequest func(ctx context.Co
 	}
 }
 
-// withLastAttempt adds lastErr, the error of the last attempt before retrying ended with err, to err.
 func withLastAttempt(err, lastErr error) error {
 	if lastErr == nil {
 		return err
@@ -307,8 +288,6 @@ func withLastAttempt(err, lastErr error) error {
 	return fmt.Errorf("%w (last attempt: %w)", err, lastErr)
 }
 
-// isPermanent reports whether the transport error err will not go away by retrying: an untrusted or invalid
-// server certificate, an unknown host or an unsupported URL scheme.
 func isPermanent(err error) bool {
 	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
 		return true
@@ -337,7 +316,6 @@ func (c *Client) do(req *http.Request) (*response, error) {
 	return &response{statusCode: resp.StatusCode, header: resp.Header, body: body}, nil
 }
 
-// backoff returns the exponential backoff with jitter for the given 0-based retry attempt.
 func (c *Client) backoff(attempt int) time.Duration {
 	delay := min(c.pollInterval, c.maxBackoff)
 	for range attempt {
@@ -347,7 +325,7 @@ func (c *Client) backoff(attempt int) time.Duration {
 	return withJitter(delay)
 }
 
-// withJitter adds a random duration of up to 20 % to d, which must not be negative.
+// withJitter requires d >= 0: rand.Int64N panics otherwise.
 func withJitter(d time.Duration) time.Duration {
 	return d + time.Duration(rand.Int64N(int64(d)/jitterFractionDivisor+1)) //nolint:gosec // jitter needs no cryptographic randomness
 }
@@ -358,7 +336,6 @@ func isRetryableHTTPStatus(statusCode int) bool {
 		statusCode >= http.StatusInternalServerError
 }
 
-// parseRetryAfter reads a Retry-After header given in seconds or as HTTP date, capped at maxRetryAfter.
 func parseRetryAfter(header http.Header) (time.Duration, bool) {
 	value := strings.TrimSpace(header.Get("Retry-After"))
 	if value == "" {
@@ -383,7 +360,6 @@ func truncateBody(body []byte) string {
 	return strings.ToValidUTF8(string(body[:maxErrorBodyBytes]), "") + truncationSuffix
 }
 
-// sleepContext waits for d or until ctx is done, whichever happens first.
 func sleepContext(ctx context.Context, d time.Duration) error {
 	timer := time.NewTimer(d)
 	defer timer.Stop()

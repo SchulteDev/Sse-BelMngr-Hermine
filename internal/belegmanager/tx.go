@@ -19,19 +19,18 @@ import (
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
-// Tx is a database transaction for importing documents. Files copied into the data directory within the
-// transaction are removed again when it is rolled back. A Tx must not be used concurrently.
+// Tx also removes the files it copied into the data directory on Rollback; it is not safe for concurrent use.
 type Tx struct {
 	tx   *sqlx.Tx
 	repo *repository
 	root *os.Root
 	now  func() time.Time
-	// copiedFiles are the names of the files copied into root.
+
 	copiedFiles []string
 	committed   bool
 }
 
-// Begin starts a transaction. The caller must call Rollback (e.g. deferred), which is a no-op after Commit.
+// Begin's caller must defer Rollback, which is a no-op after Commit.
 func (s *Store) Begin(ctx context.Context) (*Tx, error) {
 	tx, err := s.db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -41,7 +40,6 @@ func (s *Store) Begin(ctx context.Context) (*Tx, error) {
 	return &Tx{tx: tx, repo: newRepository(tx, s.now), root: s.root, now: s.now}, nil
 }
 
-// Commit commits the transaction.
 func (t *Tx) Commit() error {
 	if err := t.tx.Commit(); err != nil {
 		return fmt.Errorf("failed to commit transaction: %w", err)
@@ -51,8 +49,6 @@ func (t *Tx) Commit() error {
 	return nil
 }
 
-// Rollback rolls the transaction back and removes the files copied into the data directory within it.
-// After a successful Commit it does nothing.
 func (t *Tx) Rollback() error {
 	if t.committed {
 		return nil
@@ -72,12 +68,8 @@ func (t *Tx) Rollback() error {
 	return errors.Join(errs...)
 }
 
-// FindImported looks up whether the file at filePath is already imported unchanged: a non-deleted BmDoc_Asset
-// named like it (by name or internalPath, so copies stored with a time suffix are found too) refers to a file in
-// the data directory with the same content (SHA-256). All such assets are considered, oldest first. If one of them
-// is linked to a Beleg, that Beleg is returned, even if it is marked as deleted in BelegManager, so that a Beleg the
-// user deleted is not created again. Otherwise the oldest such asset is returned as unassigned (BelegManager holds
-// the file without a Beleg). Both are nil if the file is not imported yet.
+// FindImported matches assets by name or internalPath (copies carry a time suffix) and content. It returns a linked
+// Beleg even if deleted, so that one the user deleted is not created again, else the oldest unassigned asset.
 func (s *Store) FindImported(ctx context.Context, filePath string) (*Beleg, *Asset, error) {
 	repo := newRepository(s.db, s.now)
 	assets, findErr := findImportedAssets(ctx, repo, s.root, filePath)
@@ -104,9 +96,7 @@ func (s *Store) FindImported(ctx context.Context, filePath string) (*Beleg, *Ass
 	return nil, unassigned, nil
 }
 
-// CreateBeleg creates a Beleg for the file at filePath and links it to existing, an asset holding the same content
-// (see FindImported). Without existing, or if existing got a Beleg since it was looked up (e.g. by an identical
-// file earlier in the same run), the file is copied into the data directory and a BmDoc_Asset is created for it.
+// CreateBeleg copies the file anew if existing is nil or got a Beleg since FindImported, e.g. from an identical file.
 func (t *Tx) CreateBeleg(ctx context.Context, filePath string, data BelegData, existing *Asset) (*Beleg, error) {
 	asset, assetErr := t.unlinked(ctx, existing)
 	if assetErr != nil {
@@ -139,12 +129,11 @@ func (t *Tx) CreateBeleg(ctx context.Context, filePath string, data BelegData, e
 	return beleg, nil
 }
 
-// LinkCategory links the category categoryName to beleg, creating the category if it does not exist yet.
+// LinkCategory creates the category if it does not exist yet.
 func (t *Tx) LinkCategory(ctx context.Context, categoryName string, beleg *Beleg) error {
 	return t.repo.linkCategoryToBeleg(ctx, categoryName, beleg)
 }
 
-// unlinked returns asset if it is not linked to a Beleg (yet), else nil.
 func (t *Tx) unlinked(ctx context.Context, asset *Asset) (*Asset, error) {
 	if asset == nil {
 		return nil, nil
@@ -157,8 +146,6 @@ func (t *Tx) unlinked(ctx context.Context, asset *Asset) (*Asset, error) {
 	return asset, nil
 }
 
-// findImportedAssets returns the non-deleted assets, oldest first, that are named like the file at filePath (by
-// name or internalPath) and refer to a file in root with the same content (SHA-256).
 func findImportedAssets(ctx context.Context, repo *repository, root *os.Root, filePath string) ([]*Asset, error) {
 	assets, findAssetErr := repo.findAssetsByFileName(ctx, filepath.Base(filePath))
 	if findAssetErr != nil {
@@ -189,7 +176,6 @@ func findImportedAssets(ctx context.Context, repo *repository, root *os.Root, fi
 	return imported, nil
 }
 
-// sameContent reports whether root contains a file named name with the given SHA-256 hash and size.
 func sameContent(root *os.Root, name string, hash []byte, size int64) (bool, error) {
 	info, statErr := root.Stat(name)
 	if errors.Is(statErr, os.ErrNotExist) {
@@ -199,7 +185,7 @@ func sameContent(root *os.Root, name string, hash []byte, size int64) (bool, err
 		return false, fmt.Errorf("failed to check for file %s in the data directory: %w", name, statErr)
 	}
 	if info.Size() != size {
-		return false, nil // cannot have the same content
+		return false, nil
 	}
 
 	existingHash, _, hashErr := hashFile(root.Open(name))
@@ -210,7 +196,7 @@ func sameContent(root *os.Root, name string, hash []byte, size int64) (bool, err
 	return bytes.Equal(hash, existingHash), nil
 }
 
-// hashFile returns the SHA-256 and the size of the file opened by os.Open or os.Root.Open, and closes it.
+// hashFile takes the results of os.Open or os.Root.Open and closes the file.
 func hashFile(file *os.File, openErr error) ([]byte, int64, error) {
 	if openErr != nil {
 		return nil, 0, openErr

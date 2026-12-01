@@ -37,33 +37,22 @@ const (
 	flagLogLevel            = "log-level"
 )
 
-// Config is the resolved configuration of a run.
 type Config struct {
-	// FilesToImportGlob is the glob pattern (with ** support) of the files to import.
-	FilesToImportGlob string
-	// BelegManagerDataDir is the BelegManager data directory containing BelegManager.db4.
+	// FilesToImportGlob supports **.
+	FilesToImportGlob   string
 	BelegManagerDataDir string
-	// KeepBackups is the number of database backups to keep, 0 keeps all.
+	// KeepBackups of 0 keeps all backups.
 	KeepBackups int
-	// DIKey is the Azure AI Document Intelligence key.
-	DIKey string
-	// DIEndpoint is the Azure AI Document Intelligence endpoint.
-	DIEndpoint string
-	// Concurrency is the maximum number of documents analyzed concurrently.
+	DIKey       string
+	DIEndpoint  string
 	Concurrency int
-	// DITimeout is the maximum duration for analyzing one document.
+	// DITimeout applies per document.
 	DITimeout time.Duration
-	// LogLevel is the minimum level of the logs.
-	LogLevel slog.Level
+	LogLevel  slog.Level
 }
 
-// registerFlags defines the options on flags, bound to the fields of cfg, and returns their names.
 func registerFlags(flags *pflag.FlagSet, cfg *Config, documentsDir string) []string {
-	/*
-		   supportedFileTypes specifies the file types which can be imported
-			- belegManager supports jpg (jpeg), tiff, bmp, png, gif, xpm, tif, pdf
-			- document intelligence supports jfif, pjp, jpg, pjpeg, jpeg, pdf, png, tif, tiff
-	*/
+	// The formats both BelegManager and Document Intelligence accept.
 	supportedFileTypes := []string{"jpg", "JPG", "jpeg", "JPEG", "pdf", "PDF", "png", "PNG", "tif", "TIF", "tiff", "TIFF"}
 	supportedFileTypesAsGlob := "*.{" + strings.Join(supportedFileTypes, ",") + "}"
 	filesToImportDefaultGlob := filepath.Join(documentsDir, defaultBelegManagerImportPath, "**", supportedFileTypesAsGlob)
@@ -89,8 +78,7 @@ func registerFlags(flags *pflag.FlagSet, cfg *Config, documentsDir string) []str
 	return names
 }
 
-// loadDotEnv loads a .env file from the working directory into the environment, if there is one.
-// Variables already set in the environment are not overridden.
+// loadDotEnv does not override variables already set in the environment.
 func loadDotEnv() error {
 	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -99,10 +87,7 @@ func loadDotEnv() error {
 	return nil
 }
 
-// applyEnvironment sets every option of names not given on the command line to the value of its environment
-// variable (see envVarName), so that the precedence is flag > environment variable > default. An empty
-// environment variable counts as not set. Setting a flag marks it as changed, so required flags can be satisfied
-// by the environment. Invalid values are reported together, valid ones are applied nevertheless.
+// applyEnvironment ignores empty variables; setting a flag marks it changed, so the environment satisfies required flags.
 func applyEnvironment(flags *pflag.FlagSet, names []string) error {
 	var errs []error
 	for _, flagName := range names {
@@ -122,12 +107,10 @@ func applyEnvironment(flags *pflag.FlagSet, names []string) error {
 	return errors.Join(errs...)
 }
 
-// envVarName returns the name of the environment variable for the flag name, e.g. DI_KEY for di-key.
 func envVarName(flagName string) string {
 	return strings.ToUpper(strings.ReplaceAll(flagName, "-", "_"))
 }
 
-// validate checks the value ranges, the endpoint URL and that the BelegManager database exists.
 func (c *Config) validate() error {
 	var errs []error
 	if c.Concurrency < 1 {
@@ -155,7 +138,6 @@ func (c *Config) validate() error {
 	return nil
 }
 
-// isHTTPURL reports whether s is an absolute http or https URL with a host.
 func isHTTPURL(s string) bool {
 	u, err := url.Parse(s)
 

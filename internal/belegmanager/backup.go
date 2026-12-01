@@ -16,9 +16,7 @@ import (
 
 const backupInfix = "-schultedevbackup-"
 
-// Backup writes a consistent snapshot of the database next to it, named after the run time at (e.g.
-// `BelegManager-schultedevbackup-20261201093015.123.db4`), using `VACUUM INTO`, and returns the backup's path.
-// `VACUUM INTO` refuses to overwrite an existing backup.
+// Backup relies on `VACUUM INTO` refusing to overwrite an existing backup.
 func (s *Store) Backup(ctx context.Context, at time.Time) (string, error) {
 	fpWithoutFileEnding := strings.TrimSuffix(s.dbPath, DatabaseFileExtension)
 	backupPath := fpWithoutFileEnding + backupInfix + at.Format(RunTimestampLayout) + DatabaseFileExtension
@@ -35,9 +33,7 @@ func quoteSQLiteStringLiteral(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
-// PruneBackups deletes the oldest backups so that at most keep backups remain. keep <= 0 keeps all backups.
-// Only files matching the backup naming pattern with a valid timestamp, with or without milliseconds, are
-// considered.
+// PruneBackups also removes backups named by older versions, whose timestamps lack milliseconds.
 func (s *Store) PruneBackups(ctx context.Context, keep int) error {
 	if keep <= 0 {
 		return nil
@@ -65,7 +61,6 @@ type backupFile struct {
 	timestamp time.Time
 }
 
-// listBackups returns the backups of dbFilePath in its directory, oldest first.
 func listBackups(dbFilePath string) ([]backupFile, error) {
 	backupDir := filepath.Dir(dbFilePath)
 	backupPrefix := strings.TrimSuffix(filepath.Base(dbFilePath), DatabaseFileExtension) + backupInfix

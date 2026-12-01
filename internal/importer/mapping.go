@@ -15,7 +15,6 @@ const (
 	truncationSuffix             = "..."
 )
 
-// belegData maps an analyzed invoice to the values of its Beleg.
 func belegData(d *docintel.Document) belegmanager.BelegData {
 	return belegmanager.BelegData{
 		Name:    invoiceName(d),
@@ -27,7 +26,6 @@ func belegData(d *docintel.Document) belegmanager.BelegData {
 	}
 }
 
-// comment lists the invoice items and the confidence of the invoice total.
 func comment(d *docintel.Document) string {
 	items := d.Fields[docintel.FieldItems].ValueArray
 	itemNamesTextBlock := ""
@@ -48,8 +46,6 @@ func comment(d *docintel.Document) string {
 	return itemNamesTextBlock + prefixInvoiceTotalConfidence + confidenceText
 }
 
-// invoiceName is "<item> from <vendor> to <customer>" for invoices with exactly one item,
-// otherwise "Invoice <id> from <vendor> to <customer>".
 func invoiceName(d *docintel.Document) string {
 	vendorName := strings.ReplaceAll(d.Content(docintel.FieldVendorName), "\n", " ")
 	customerName := strings.ReplaceAll(d.Content(docintel.FieldCustomerName), "\n", " ")
@@ -64,7 +60,6 @@ func invoiceName(d *docintel.Document) string {
 	return fmt.Sprintf("Invoice %s from %s to %s", d.Content(docintel.FieldInvoiceID), vendorName, customerName)
 }
 
-// truncateRunes shortens s to at most maxRunes runes, replacing the end by "..." if it is too long.
 func truncateRunes(s string, maxRunes int) string {
 	if utf8.RuneCountInString(s) <= maxRunes {
 		return s

@@ -10,7 +10,6 @@ const (
 	devVersion   = "dev"
 )
 
-// String returns e.g. "1.2.3 (commit 0123abc, built 2026-12-01T10:00:00Z)"; unknown parts are left out.
 func (b BuildInfo) String() string {
 	version := b.Version
 	if version == "" {
@@ -31,8 +30,7 @@ func (b BuildInfo) String() string {
 	return version + " (" + strings.Join(details, ", ") + ")"
 }
 
-// WithModuleBuildInfo completes b with the module version and VCS information Go embeds into the binary, e.g. for
-// `go install …@latest` builds, which do not set the version via -ldflags.
+// WithModuleBuildInfo fills in what `go install …@latest` builds lack, as they do not set -ldflags.
 func (b BuildInfo) WithModuleBuildInfo() BuildInfo {
 	bi, ok := debug.ReadBuildInfo()
 	if !ok {

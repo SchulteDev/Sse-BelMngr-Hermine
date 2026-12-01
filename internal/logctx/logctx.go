@@ -9,12 +9,11 @@ import (
 
 type loggerKey struct{}
 
-// With returns a copy of ctx that carries logger.
 func With(ctx context.Context, logger *slog.Logger) context.Context {
 	return context.WithValue(ctx, loggerKey{}, logger)
 }
 
-// From returns the logger carried by ctx, or a logger discarding all records if there is none.
+// From falls back to a logger that discards everything.
 func From(ctx context.Context) *slog.Logger {
 	if logger, ok := ctx.Value(loggerKey{}).(*slog.Logger); ok && logger != nil {
 		return logger

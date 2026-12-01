@@ -182,7 +182,6 @@ func Hooks() error {
 	return sh.RunV("git", "config", "core.hooksPath", ".githooks")
 }
 
-// tool runs a tool of tools/go.mod that analyses for goos (host: the host).
 func tool(goos, name string, args ...string) error {
 	bin, env, err := toolCmd(goos, name)
 	if err != nil {
@@ -191,8 +190,7 @@ func tool(goos, name string, args ...string) error {
 	return sh.RunWithV(env, bin, args...)
 }
 
-// toolCmd builds a tool of tools/go.mod for the host and returns it with the environment that
-// `go tool` would give it, plus GOOS: `GOOS=windows go tool …` would build the tool for Windows.
+// toolCmd sets GOOS only in the tool's environment: `GOOS=windows go tool …` would build the tool for Windows.
 func toolCmd(goos, name string) (string, map[string]string, error) {
 	bin, err := sh.Output("go", "tool", "-n", "-modfile=tools/go.mod", name)
 	if err != nil {

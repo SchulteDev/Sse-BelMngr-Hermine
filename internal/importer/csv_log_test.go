@@ -21,7 +21,7 @@ func TestBelegToCsvLog_NilBelegDate(t *testing.T) {
 	beleg := &belegmanager.Beleg{
 		ID:        123,
 		Name:      testBelegName,
-		BelegDate: nil, // This should trigger the panic if not handled.
+		BelegDate: nil, // must not panic
 		Amount:    new(12.34),
 	}
 
@@ -115,7 +115,6 @@ func TestWriteLogFile_missingDirectory(t *testing.T) {
 	assert.Empty(t, logFilePath)
 }
 
-// writerFunc adapts a function to io.Writer.
 type writerFunc func(p []byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

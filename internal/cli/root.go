@@ -13,30 +13,23 @@ import (
 const shortCommandDescription = "Sse-BelMngr-Hermine analyzes local documents " +
 	"using Azure® AI and imports the data into the BelegManager of SteuerSparErklärung®"
 
-// BuildInfo describes the running binary, printed by --version.
+// BuildInfo is printed by --version.
 type BuildInfo struct {
-	// Version is the release version, e.g. 1.2.3.
 	Version string
-	// Commit is the VCS revision the binary was built from.
-	Commit string
+	Commit  string
 	// Date is the build or commit date.
 	Date string
 }
 
-// runFunc runs the command with the resolved configuration.
 type runFunc func(ctx context.Context, cmd *cobra.Command, cfg Config) error
 
-// Exit codes of Execute.
 const (
-	exitOK = 0
-	// exitError means the run failed, e.g. invalid configuration or an inaccessible database.
-	exitError = 1
-	// exitImportFailures means the run completed, but documents failed to import.
+	exitOK             = 0
+	exitError          = 1
 	exitImportFailures = 2
 )
 
-// Execute runs the root command with args (without the program name), writing to out and errOut, and returns
-// the exit code: 0 on success, 2 if documents failed to import, 1 for any other error.
+// Execute takes args without the program name.
 func Execute(ctx context.Context, info BuildInfo, args []string, out, errOut io.Writer) int {
 	cmd := NewRootCommand(info) //nolint:contextcheck // RunE passes cmd.Context(), which is ctx
 	cmd.SetArgs(args)
@@ -46,7 +39,6 @@ func Execute(ctx context.Context, info BuildInfo, args []string, out, errOut io.
 	return exitCode(cmd.ExecuteContext(ctx))
 }
 
-// exitCode maps the error of the root command to the exit code of the process.
 func exitCode(err error) int {
 	switch {
 	case err == nil:
@@ -58,7 +50,6 @@ func exitCode(err error) int {
 	}
 }
 
-// NewRootCommand returns the root command.
 func NewRootCommand(info BuildInfo) *cobra.Command {
 	return newRootCommand(info, runImport)
 }

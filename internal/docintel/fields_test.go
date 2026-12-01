@@ -255,7 +255,6 @@ func TestParseVATRate(t *testing.T) {
 	}
 }
 
-// FuzzParseVATRate checks that ParseVATRate never panics and ignores everything from the first percent sign on.
 func FuzzParseVATRate(f *testing.F) {
 	for _, seed := range []string{"19%", "19 %", "19,0%.", "7 %", ""} {
 		f.Add(seed)

@@ -33,15 +33,13 @@ func testBelegData() BelegData {
 	}
 }
 
-// writeFileToImport writes a file to import into a new temporary directory and returns its path.
 func writeFileToImport(t *testing.T, content string) string {
 	t.Helper()
 
 	return bmtest.WriteFile(t, t.TempDir(), testFileName, content)
 }
 
-// importInTx imports filePath with data like the importer does (linked to the unassigned asset FindImported returns)
-// and links the customer and vendor categories in one transaction.
+// importInTx imports like the importer: linked to FindImported's unassigned asset, with both categories, in one Tx.
 func importInTx(t *testing.T, store *Store, filePath string, data BelegData) (*Beleg, error) {
 	t.Helper()
 
@@ -95,8 +93,7 @@ func TestTx_sameNameAndSizeButDifferentContentCreatesNewBeleg(t *testing.T) {
 	assert.Len(t, copies, 1, "the second file must be copied with a time suffix")
 }
 
-// TestTx_rollbackOnError forces an error after the BmDoc_Asset, BmDoc_Beleg, the customer's BmDoc_Kategorie
-// and the links have been inserted: the vendor's category name exists twice.
+// TestTx_rollbackOnError fails at the vendor's category, whose name exists twice, after all other inserts.
 func TestTx_rollbackOnError(t *testing.T) {
 	// given
 	dataDir := t.TempDir()
@@ -240,8 +237,7 @@ func TestTx_reimportOfUnassignedAssetCreatesBelegForIt(t *testing.T) {
 	assert.ElementsMatch(t, []string{DatabaseFileName, testFileName}, bmtest.DataDirFiles(t, dataDir))
 }
 
-// insertUnassignedAsset stores "invoice content" as internalPath in the data directory and inserts a BmDoc_Asset
-// for it without a Beleg, as BelegManager holds a document not assigned yet. It returns the asset's UUID.
+// insertUnassignedAsset mimics a document that BelegManager holds without a Beleg yet.
 func insertUnassignedAsset(t *testing.T, store *Store, internalPath string) string {
 	t.Helper()
 
@@ -366,7 +362,6 @@ func TestStore_FindImported(t *testing.T) {
 	t.Run("older asset unassigned, newer asset linked", func(t *testing.T) {
 		store, importedBeleg := setUp(t)
 		newerUUID := insertUnassignedAsset(t, store, "newer-copy.pdf")
-		// Move the link of the Beleg from the older asset to the newer one.
 		_, linkErr := store.db.ExecContext(t.Context(), "UPDATE BmDoc_LinkTable SET sourceUuid = ? WHERE targetUuid = ? AND sourceUuid IN (SELECT uuid FROM BmDoc_Asset)", newerUUID, importedBeleg.UUID)
 		require.NoError(t, linkErr)
 
@@ -407,7 +402,6 @@ func TestStore_FindImported(t *testing.T) {
 	})
 }
 
-// linksToBeleg returns the links to beleg, e.g. from its asset and its categories.
 func linksToBeleg(t *testing.T, store *Store, beleg *Beleg) []Link {
 	t.Helper()
 
@@ -417,8 +411,7 @@ func linksToBeleg(t *testing.T, store *Store, beleg *Beleg) []Link {
 	return links
 }
 
-// TestTx_CreateBeleg_assetLinkedSinceLookup covers two identical files in one run: both look up the same
-// unassigned asset before either is imported, so the second one must not link a second Beleg to it.
+// TestTx_CreateBeleg_assetLinkedSinceLookup: two identical files find the same unassigned asset before either is imported.
 func TestTx_CreateBeleg_assetLinkedSinceLookup(t *testing.T) {
 	dataDir := t.TempDir()
 	bmtest.CopyEmptyDatabase(t, dataDir)

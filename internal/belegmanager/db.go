@@ -16,18 +16,15 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
-	_ "modernc.org/sqlite" // Imported for usage with sqlx, which relies on a database driver
+	_ "modernc.org/sqlite" // database driver for sqlx
 
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
 const (
-	// DatabaseFileExtension is the file extension of BelegManager databases.
 	DatabaseFileExtension = ".db4"
-	// DatabaseFileName is the name of the BelegManager database within the data directory.
-	DatabaseFileName = "BelegManager" + DatabaseFileExtension
-	// RunTimestampLayout is the time layout in the names of the files a run writes (database backup, CSV import
-	// log), e.g. 20261201093015.123. Milliseconds keep the names of consecutive runs apart.
+	DatabaseFileName      = "BelegManager" + DatabaseFileExtension
+	// RunTimestampLayout names a run's backup and CSV log; milliseconds keep the names of consecutive runs apart.
 	RunTimestampLayout = "20060102150405.000"
 
 	supportedDBVersion      = 22003
@@ -39,24 +36,21 @@ const (
 )
 
 var (
-	// ErrUnsupportedDBVersion is returned when the BelegManager database has a schema version this tool does not support.
 	ErrUnsupportedDBVersion = errors.New("unsupported BelegManager database version")
-	// ErrMissingTables is returned when the BelegManager database lacks tables this tool relies on.
-	ErrMissingTables = errors.New("BelegManager database tables missing")
+	ErrMissingTables        = errors.New("BelegManager database tables missing")
 )
 
-// Store gives access to a BelegManager data directory and its database.
 type Store struct {
 	db *sqlx.DB
 	// root confines the writes of copied files and the removal of backups to the data directory.
 	root    *os.Root
 	dataDir string
 	dbPath  string
-	// now is the clock used for timestamps and generated file names; tests may replace it.
+	// now is a field so that tests can replace the clock.
 	now func() time.Time
 }
 
-// Open opens the BelegManager database in dataDir and verifies that its schema is supported.
+// Open fails unless the database has the supported schema version and tables.
 func Open(ctx context.Context, dataDir string) (*Store, error) {
 	dbPath := filepath.Join(dataDir, DatabaseFileName)
 	if _, statErr := os.Stat(dbPath); statErr != nil {
@@ -83,12 +77,10 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 	return &Store{db: db, root: root, dataDir: dataDir, dbPath: dbPath, now: time.Now}, nil
 }
 
-// Close closes the database and the data directory.
 func (s *Store) Close() error {
 	return errors.Join(s.db.Close(), s.root.Close())
 }
 
-// DataDir returns the BelegManager data directory.
 func (s *Store) DataDir() string {
 	return s.dataDir
 }
@@ -110,8 +102,7 @@ func openSQLiteDB(ctx context.Context, dbFilePath string) (*sqlx.DB, error) {
 	return sqliteDB, nil
 }
 
-// sqliteDSN returns the SQLite URI for the database file dbFilePath, with characters such as '#', '?' and '%'
-// in the path escaped. On Windows the URI path is /C:/..., which SQLite opens as C:/....
+// sqliteDSN escapes '#', '?' and '%' in the path; on Windows the URI path /C:/... opens C:/....
 func sqliteDSN(dbFilePath string) (string, error) {
 	absPath, err := filepath.Abs(dbFilePath)
 	if err != nil {

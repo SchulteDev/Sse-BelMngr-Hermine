@@ -29,7 +29,6 @@ func Test_exitCode(t *testing.T) {
 	}
 }
 
-// requiredArgs returns the arguments for the required flags and the BelegManager data directory dataDir.
 func requiredArgs(dataDir string) []string {
 	return []string{"--" + flagDIKey, "k", "--" + flagDIEndpoint, "https://di.example", "--" + flagBelegManagerDataDir, dataDir}
 }
