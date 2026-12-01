@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Fails the commit if a staged Go file is not formatted (gofumpt + goimports via golangci-lint fmt).
-# The staged content is checked, not the working tree. Enable with `make hooks`.
+# Fails the commit if a staged Go file is not formatted (gofumpt + goimports via golangci-lint fmt;
+# the staged content is checked) or if golangci-lint finds something (about 1 s; it lints the
+# working tree). Enable with `make hooks`.
 set -euo pipefail
 
 export PATH="$PATH:$HOME/go/bin"
@@ -9,7 +10,7 @@ mapfile -t files < <(git diff --cached --name-only --diff-filter=ACMR -- '*.go')
 [ ${#files[@]} -gt 0 ] || exit 0
 
 if ! command -v golangci-lint >/dev/null 2>&1; then
-	echo "pre-commit: golangci-lint not found, formatting not checked (CI will)." >&2
+	echo "pre-commit: golangci-lint not found, formatting and lint not checked (CI will); run 'make tools'." >&2
 	exit 0
 fi
 
@@ -28,5 +29,12 @@ if [ ${#unformatted[@]} -gt 0 ]; then
 	echo "pre-commit: these staged files are not formatted:" >&2
 	printf '  %s\n' "${unformatted[@]}" >&2
 	echo "Run 'make fmt' (or golangci-lint fmt), then stage the files again." >&2
+	exit 1
+fi
+
+if ! out=$(golangci-lint run --allow-parallel-runners ./... 2>&1); then
+	echo "$out" >&2
+	echo "pre-commit: golangci-lint found the issues above. Fix them (see the 'Sonar go:S...' comments in" >&2
+	echo ".golangci.yml for the SonarQube rule behind a setting), then commit again." >&2
 	exit 1
 fi
