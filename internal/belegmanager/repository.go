@@ -26,7 +26,6 @@ const (
 
 	insertOrIgnoreBmDocLinkTableQuery     = "INSERT OR IGNORE INTO BmDoc_LinkTable (sourceUuid, targetUuid) VALUES (?,?)"
 	selectBmDocLinkTableBySourceUUIDQuery = "SELECT * FROM BmDoc_LinkTable WHERE sourceUuid = ?"
-	selectBmDocLinkTableByTargetUUIDQuery = "SELECT * FROM BmDoc_LinkTable WHERE targetUuid = ?"
 	selectBmDocLinkTableQuery             = "SELECT * FROM BmDoc_LinkTable WHERE sourceUuid = ? AND targetUuid = ?"
 )
 
@@ -65,15 +64,6 @@ func (r *repository) createIgnoreLink(ctx context.Context, sourceUUID, targetUUI
 	}
 
 	return nil
-}
-
-func (r *repository) findLinksByBelegAsTarget(ctx context.Context, beleg *Beleg) ([]Link, error) {
-	result := make([]Link, 0)
-	if err := r.q.SelectContext(ctx, &result, selectBmDocLinkTableByTargetUUIDQuery, beleg.UUID); err != nil {
-		return nil, fmt.Errorf("failed to search BmDoc_LinkTable for Beleg %s as target: %w", beleg.UUID, err)
-	}
-
-	return result, nil
 }
 
 // findAssetsByFileName returns the assets whose name or internalPath is fileName, oldest first.

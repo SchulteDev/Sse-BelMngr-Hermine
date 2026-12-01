@@ -220,8 +220,7 @@ func assertBelegCreated(t *testing.T, store *Store, importedBeleg *Beleg, pathOf
 	assert.EqualValues(t, 1, *ctsCategory.DocType)
 	assertDefaultEntity(t, ctsCategory.Entity)
 
-	docLinks, findDocLinksErr := repo.findLinksByBelegAsTarget(t.Context(), beleg)
-	require.NoError(t, findDocLinksErr)
+	docLinks := linksToBeleg(t, store, beleg)
 	sources := make([]string, 0, len(docLinks))
 	for _, link := range docLinks {
 		sources = append(sources, link.SourceUUID)
@@ -327,9 +326,7 @@ func TestTx_reimportOfUnassignedAssetCreatesBelegForIt(t *testing.T) {
 	// then a Beleg is created and linked to the existing asset, the file is not copied again
 	require.NoError(t, importErr)
 	repo := newRepository(store.db, store.now)
-	links, linksErr := repo.findLinksByBelegAsTarget(t.Context(), beleg)
-	require.NoError(t, linksErr)
-	assert.Contains(t, sourceUUIDs(links), assetUUID)
+	assert.Contains(t, sourceUUIDs(linksToBeleg(t, store, beleg)), assetUUID)
 	assets, assetsErr := repo.findAssetsByFileName(t.Context(), testFileName)
 	require.NoError(t, assetsErr)
 	assert.Len(t, assets, 1)
@@ -452,4 +449,14 @@ func TestStore_FindImportedBeleg(t *testing.T) {
 
 		require.ErrorIs(t, err, os.ErrNotExist)
 	})
+}
+
+// linksToBeleg returns the links to beleg, e.g. from its asset and its categories.
+func linksToBeleg(t *testing.T, store *Store, beleg *Beleg) []Link {
+	t.Helper()
+
+	var links []Link
+	require.NoError(t, store.db.SelectContext(t.Context(), &links, "SELECT * FROM BmDoc_LinkTable WHERE targetUuid = ?", beleg.UUID))
+
+	return links
 }

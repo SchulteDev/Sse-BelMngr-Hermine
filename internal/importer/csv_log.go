@@ -49,20 +49,13 @@ func WriteLogFile(dir string, t time.Time, results []Result) (string, error) {
 // WriteLog writes results as CSV with a header row to w. The Status column is imported, skipped (already imported
 // unchanged) or failed; the Error column holds the error message of failed rows.
 func WriteLog(w io.Writer, results []Result) error {
-	csvWriter := csv.NewWriter(w)
-
-	csvHeaders := []string{"OriginalPath", "BelegID", "BelegName", "BelegDate", docintel.FieldInvoiceTotal, "InvoiceTotalConfidence", "VatRate", "Status", "Error"}
-	if err := csvWriter.Write(csvHeaders); err != nil {
-		return err
+	header := []string{"OriginalPath", "BelegID", "BelegName", "BelegDate", docintel.FieldInvoiceTotal, "InvoiceTotalConfidence", "VatRate", "Status", "Error"}
+	rows := make([][]string, len(results))
+	for i, result := range results {
+		rows[i] = result.csvLogRow()
 	}
-	for _, result := range results {
-		if err := csvWriter.Write(result.csvLogRow()); err != nil {
-			return err
-		}
-	}
-	csvWriter.Flush()
 
-	return csvWriter.Error()
+	return csv.NewWriter(w).WriteAll(append([][]string{header}, rows...))
 }
 
 func (r Result) csvLogRow() []string {
