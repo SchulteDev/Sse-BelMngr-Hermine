@@ -6,10 +6,11 @@ Issues and pull requests are welcome; for larger changes, open an issue first. H
 ## Setup
 
 - **Go** in the version from [`go.mod`](go.mod) (`GOTOOLCHAIN=auto`, the default, downloads it).
-- **GNU make** and **bash** (on Windows: Git Bash); **python3** for the Claude Code hooks; **shellcheck** for `make shellcheck` (skipped with a hint if missing,
-  always run in CI).
-- `make tools` installs the linters and tools in the versions pinned in the [`Makefile`](Makefile),
-  built with the module's Go (a golangci-lint built with an older Go refuses this module).
+- **GNU make** and **bash** (on Windows: Git Bash); **python3** for the Claude Code hooks;
+  **shellcheck** for `make shellcheck` (skipped with a hint if missing, always run in CI).
+- `make tools` installs the linters and tools in the versions pinned in the [`Makefile`](Makefile)
+  into `$(go env GOPATH)/bin` (put it on your PATH), built with the module's Go (a golangci-lint
+  built with an older Go refuses this module).
 - `make hooks` enables the git hooks in [`.githooks`](.githooks): `pre-commit` runs golangci-lint
   when Go files are staged, `commit-msg` enforces Conventional Commits, `pre-push` runs `make -j check` (plus
   `make mutation` after `git config hooks.mutation true`; skip once with `git push --no-verify`).

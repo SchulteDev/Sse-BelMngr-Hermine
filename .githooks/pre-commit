@@ -3,8 +3,7 @@
 # something in the working tree when Go files are staged. Enable with `make hooks`.
 set -euo pipefail
 
-# shellcheck source=../scripts/go-env.sh
-. "$(git rev-parse --show-toplevel)/scripts/go-env.sh"
+PATH="$PATH:$(go env GOPATH)/bin"
 
 [[ -n $(git diff --cached --name-only --diff-filter=ACMR -- '*.go') ]] || exit 0
 

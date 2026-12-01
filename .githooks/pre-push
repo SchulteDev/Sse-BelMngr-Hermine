@@ -3,8 +3,7 @@
 # `git config hooks.mutation true`. Skip once with `git push --no-verify`. Enable with `make hooks`.
 set -euo pipefail
 
-# shellcheck source=../scripts/go-env.sh
-. "$(git rev-parse --show-toplevel)/scripts/go-env.sh"
+PATH="$PATH:$(go env GOPATH)/bin"
 cd "$(git rev-parse --show-toplevel)"
 
 if ! make -j check; then

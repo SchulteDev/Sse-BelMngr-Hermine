@@ -1,7 +1,8 @@
+# shellcheck shell=bash
 # Shared helpers for the Claude Code hooks in this directory (sourced, not executed).
 
-# shellcheck source=../../scripts/go-env.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../../scripts/go-env.sh"
+# The tools from `make tools`; GOTOOLCHAIN=auto picks the Go from go.mod.
+PATH="$PATH:$(go env GOPATH)/bin"
 
 # hook_input reads the hook payload (JSON) from stdin into $HOOK_INPUT.
 hook_input() {

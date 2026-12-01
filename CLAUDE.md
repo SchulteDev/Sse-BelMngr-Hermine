@@ -10,12 +10,9 @@ database of the third-party desktop app "SteuerSparErklärung BelegManager" (Win
 
 ## Commands
 
-Go version comes from `go.mod` (`GOTOOLCHAIN=auto` downloads it). If the system `go` is older, put
-the downloaded toolchain and the `make tools` binaries on the PATH (the hooks do the same):
-
-```bash
-. scripts/go-env.sh
-```
+Go version comes from `go.mod` (`GOTOOLCHAIN=auto` downloads it and switches to it, even from an
+older system `go`). `make tools` installs the tools into `$(go env GOPATH)/bin`; the hooks add that
+to the PATH.
 
 The `Makefile` is the single entry point (`make help` lists targets); CI runs the same targets.
 

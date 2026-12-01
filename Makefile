@@ -28,9 +28,9 @@ GOPLS_VERSION ?= v0.24.0
 # renovate: datasource=go depName=github.com/zricethezav/gitleaks/v8
 GITLEAKS_VERSION ?= v8.30.1
 
-# Builds tools with the Go from go.mod: `go install/run pkg@version` would otherwise use the Go the
-# tool's own go.mod asks for, and a tool built with an older Go refuses this module.
-TOOLCHAIN := GOTOOLCHAIN=$$($(GO) env GOVERSION)
+# Every go command uses the Go from go.mod: `go install/run pkg@version` would otherwise build a
+# tool with the Go its own go.mod asks for, and a tool built with an older Go refuses this module.
+export GOTOOLCHAIN := $(shell $(GO) env GOVERSION)
 
 # -race needs cgo; run `make test RACE=` where no C toolchain is available.
 RACE ?= -race
@@ -42,8 +42,8 @@ COVERPROFILE ?= coverage.out
 FUZZTIME ?= 10s
 
 .PHONY: help check quick fmt lint test cover mutation vuln tidy-check fix-check deadcode cross fuzz \
-	secrets policy-check shellcheck hooks tools tool-golangci-lint tool-govulncheck tool-gremlins tool-gopls \
-	tool-gitleaks clean
+	secrets policy-check shellcheck hooks tools tool-golangci-lint tool-govulncheck tool-gremlins \
+	tool-gopls tool-gitleaks clean
 
 help: ## List the targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
@@ -70,8 +70,10 @@ cover: test ## Coverage gate on the profile of `make test` (thresholds in .testc
 mutation: ## Mutation testing gate (thresholds in .gremlins.yaml; slow)
 	$(GREMLINS) unleash --config=.gremlins.yaml $(GREMLINSFLAGS)
 
+# govulncheck asks `go list` for the Go version with GO111MODULE=off, where an older system Go does
+# not switch toolchains: put the go.mod Go first.
 vuln: ## Known vulnerabilities (govulncheck)
-	$(GOVULNCHECK) ./...
+	PATH="$$($(GO) env GOROOT)/bin:$$PATH" $(GOVULNCHECK) ./...
 
 tidy-check: ## Fail if go.mod/go.sum are not tidy
 	$(GO) mod tidy -diff
@@ -85,7 +87,7 @@ deadcode: deadcode-linux deadcode-windows ## Fail on unreachable functions (test
 # -exec sets GOOS for the analysis only; deadcode itself is built for the host.
 deadcode-%:
 	@echo "GOOS=$* deadcode -test ./..."
-	@out=$$($(TOOLCHAIN) $(GO) run -exec 'env GOOS=$*' golang.org/x/tools/cmd/deadcode@$(X_TOOLS_VERSION) -test ./...); \
+	@out=$$($(GO) run -exec 'env GOOS=$*' golang.org/x/tools/cmd/deadcode@$(X_TOOLS_VERSION) -test ./...); \
 	if [ -n "$$out" ]; then echo "$$out" >&2; exit 1; fi
 
 cross: ## Build for windows and darwin, compile the tests for windows
@@ -120,15 +122,15 @@ hooks: ## Use the repository's git hooks (.githooks)
 tools: tool-golangci-lint tool-govulncheck tool-gremlins tool-gopls tool-gitleaks ## Install golangci-lint, govulncheck, gremlins, gopls and gitleaks in the pinned versions (built with the go.mod Go)
 
 tool-golangci-lint:
-	$(TOOLCHAIN) $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	$(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 tool-govulncheck:
-	$(TOOLCHAIN) $(GO) install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
+	$(GO) install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 tool-gremlins:
-	$(TOOLCHAIN) $(GO) install github.com/go-gremlins/gremlins/cmd/gremlins@$(GREMLINS_VERSION)
+	$(GO) install github.com/go-gremlins/gremlins/cmd/gremlins@$(GREMLINS_VERSION)
 tool-gopls:
-	$(TOOLCHAIN) $(GO) install golang.org/x/tools/gopls@$(GOPLS_VERSION)
+	$(GO) install golang.org/x/tools/gopls@$(GOPLS_VERSION)
 tool-gitleaks:
-	$(TOOLCHAIN) $(GO) install github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION)
+	$(GO) install github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION)
 
 clean: ## Remove generated reports and binaries
 	rm -rf $(COVERPROFILE) report.xml bin/ dist/
