@@ -1,5 +1,10 @@
 .claude/*
 !.claude/settings.json
+!.claude/hooks/
 .env
+/Sse-BelMngr-Hermine
 Sse-BelMngr-Hermine.exe
+bin/
 dist/
+coverage.out
+report.xml

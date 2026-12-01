@@ -1,0 +1,6 @@
+# Mutation testing gate for `make mutation` (github.com/go-gremlins/gremlins).
+# Efficacy = killed / (killed + lived); mutant coverage = (killed + lived) / all mutants.
+unleash:
+  threshold:
+    efficacy: 90
+    mutant-coverage: 90

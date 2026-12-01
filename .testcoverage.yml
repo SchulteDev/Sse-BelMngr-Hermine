@@ -1,0 +1,14 @@
+# Coverage gate for `make cover` (github.com/vladopajic/go-test-coverage).
+# The profile comes from `make test`; thresholds are percentages.
+profile: coverage.out
+
+threshold:
+  file: 70
+  package: 85
+  total: 90
+
+exclude:
+  paths:
+    - ^main\.go$
+    # Only compiled on Windows, so it never shows up in the Linux profile.
+    - internal/cli/documents_dir_windows\.go
