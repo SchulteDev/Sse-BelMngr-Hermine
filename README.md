@@ -208,6 +208,7 @@ which is also logged as a warning.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): packages, run sequence, invariants, logging,
   BelegManager data model
 - [docs/adr](docs/adr): design decisions and their reasons
+- [docs/agents](docs/agents): issue tracker, triage labels and domain-doc rules for agent skills
 - [SECURITY.md](SECURITY.md): supported versions, reporting a vulnerability, notes for users
 - [CLAUDE.md](CLAUDE.md): rules for Claude Code sessions
 - [TRADEMARK.md](TRADEMARK.md): use of the name Schulte development

@@ -43,3 +43,20 @@ non-existent path, so a run without the flag fails.
   Text in comments, strings and config: Grep.
 - findReferences finds, Grep proves: delete a symbol as unused only after Grep confirms it.
 - A broken or missing LSP is a finding: say so, then fall back to Grep.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues of SchulteDev/Sse-BelMngr-Hermine, managed with `gh`. See
+`docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`,
+`wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` at the repo root (created when first needed) and `docs/adr/`. See
+`docs/agents/domain.md`.
