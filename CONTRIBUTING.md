@@ -15,7 +15,8 @@ Issues and pull requests are welcome; for larger changes, open an issue first. H
   when Go files are staged, `commit-msg` enforces Conventional Commits, `pre-push` runs `make -j check` (plus
   `make mutation` after `git config hooks.mutation true`; skip once with `git push --no-verify`).
 - Claude Code: install the `gopls-lsp@claude-plugins-official` plugin (needs `gopls` from
-  `make tools`) and approve the project hooks. The LSP reminder hook also needs `node`.
+  `make tools`) and approve the project hooks; what they do: [`CLAUDE.md`](CLAUDE.md). The LSP
+  reminder hook also needs `node`.
 
 ## Commands
 
@@ -39,8 +40,13 @@ test database in a temporary directory, never to real BelegManager data.
   schema) into `t.TempDir()` with the helpers in `internal/belegmanager/bmtest`; never write into
   `testdata/`.
 - `TestClient_Analyze_live` (`internal/docintel`) calls the real Azure service, billed to your
-  resource, and runs only if `DI_ENDPOINT` and `DI_KEY` are set in the environment. All other tests
-  run offline.
+  resource, and runs only if `DI_ENDPOINT` and `DI_KEY` are set in the environment (it does not read
+  `.env`). All other tests run offline.
+- BelegManager owns the database schema: write rows exactly the way the app does
+  ([data model](docs/ARCHITECTURE.md#belegmanager-data-model-as-used)).
+- Windows tests run only in CI (`make cross` just compiles them). Provoke errors portably, e.g. with a
+  name escaping `os.Root` such as `../x`, and put OS-specific tests into `_unix_test.go` /
+  `_windows_test.go`.
 
 ## Quality Gates
 
@@ -48,7 +54,8 @@ test database in a temporary directory, never to real BelegManager data.
   jobs call the same `make` targets, plus mutation testing and the SonarQube Cloud analysis.
 - Thresholds live in [`.testcoverage.yml`](.testcoverage.yml) and [`.gremlins.yaml`](.gremlins.yaml),
   lint rules in [`.golangci.yml`](.golangci.yml) (a `Sonar go:S…` comment names the SonarQube rule a
-  setting mirrors). Thresholds only go up; to experiment, pass flags, e.g.
+  setting mirrors). Thresholds only go up: write tests instead of lowering one or adding an
+  exclusion. To experiment, pass flags, e.g.
   `make cover COVERFLAGS=--threshold-total=80`.
 - SonarQube Cloud analyses `main` and pull requests in CI. Agents read the result through the
   read-only [SonarQube MCP server](https://github.com/SonarSource/sonarqube-mcp-server); set it up
@@ -70,16 +77,6 @@ test database in a temporary directory, never to real BelegManager data.
   changes; write paths with the placeholders `/home/max/` or `C:\Users\<you>\`.
 - Branch protection requires the CI jobs `test`, `lint`, `build` and `SonarCloud Code Analysis`;
   keep these job names (`make policy-check` guards the first three).
-
-## Claude Code Hooks
-
-[`.claude/settings.json`](.claude/settings.json) wires the hooks in `.claude/hooks/`:
-
-- Bash commands mentioning the real data directory are blocked; its `env` points the default data
-  directory and import glob to a non-existent path, so a run without explicit flags fails.
-- After a Go edit: format the file and lint its package. Before Claude stops with changed Go files:
-  `make quick` must pass.
-- Reminders to navigate with gopls (LSP) and to check SonarQube Cloud after a push.
 
 ## Engineering Philosophy
 
