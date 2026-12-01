@@ -28,7 +28,7 @@ func userDocumentsDir() (string, error) {
 	if configHome == "" {
 		configHome = filepath.Join(homeDir, ".config")
 	}
-	userDirsFile, openErr := os.Open(filepath.Join(configHome, "user-dirs.dirs"))
+	userDirsFile, openErr := os.Open(filepath.Join(configHome, "user-dirs.dirs")) //nolint:gosec // the user's own configuration directory
 	if openErr != nil {
 		return fallback, nil // no readable user-dirs.dirs: the default applies
 	}

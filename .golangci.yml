@@ -2,13 +2,11 @@ version: "2"
 linters:
   default: all
   disable:
-    - depguard
     - err113
     - exhaustruct
     - exhaustruct_v5
     - embeddedstructfieldcheck
     - gomodguard
-    - gosec
     - lll
     - mnd
     - nilnil
@@ -23,11 +21,77 @@ linters:
     - wrapcheck
     - wsl
     - wsl_v5
+  settings:
+    # Complexity limits: refactor a function that exceeds one instead of raising the limit.
+    cyclop:
+      max-complexity: 15
+      package-average: 0 # off: the per-function limit is what matters
+    gocognit:
+      min-complexity: 15
+    gocyclo:
+      min-complexity: 15
+    nestif:
+      min-complexity: 4
+    funlen:
+      lines: 60
+      statements: 40
+    maintidx:
+      under: 20
+    # Package layering: docintel and belegmanager are independent leaves, importer combines them, cli drives
+    # everything. See docs/ARCHITECTURE.md.
+    depguard:
+      rules:
+        docintel:
+          files:
+            - "**/internal/docintel/**"
+          deny:
+            - pkg: github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager
+              desc: docintel only talks to Azure; mapping to BelegManager belongs to internal/importer
+            - pkg: github.com/SchulteDev/Sse-BelMngr-Hermine/internal/importer
+              desc: docintel must not depend on its user internal/importer
+            - pkg: github.com/SchulteDev/Sse-BelMngr-Hermine/internal/cli
+              desc: docintel must not depend on the command line interface
+        belegmanager:
+          files:
+            - "**/internal/belegmanager/**"
+          deny:
+            - pkg: github.com/SchulteDev/Sse-BelMngr-Hermine/internal/docintel
+              desc: belegmanager only knows the BelegManager database; mapping analysis results belongs to internal/importer
+            - pkg: github.com/SchulteDev/Sse-BelMngr-Hermine/internal/importer
+              desc: belegmanager must not depend on its user internal/importer
+            - pkg: github.com/SchulteDev/Sse-BelMngr-Hermine/internal/cli
+              desc: belegmanager must not depend on the command line interface
+        importer:
+          files:
+            - "**/internal/importer/**"
+          deny:
+            - pkg: github.com/SchulteDev/Sse-BelMngr-Hermine/internal/cli
+              desc: importer gets its configuration as parameters, it must not depend on the command line interface
+        module:
+          files:
+            - $all
+          deny:
+            - pkg: github.com/spf13/viper
+              desc: removed on purpose; configuration is flag > environment variable (.env) > default, see internal/cli/config.go
+            - pkg: github.com/sirupsen/logrus
+              desc: use log/slog with internal/logctx
+            - pkg: log$
+              desc: use log/slog with internal/logctx
+    gosec:
+      excludes:
+        # A CLI opens the paths its user gives it (files to import, data directory, configuration home); writes
+        # into the data directory are confined by os.Root.
+        - G304
   exclusions:
     rules:
       - path: _test\.go
         linters:
           - funlen
+      # Tests create files with deliberate permissions in temporary directories.
+      - path: _test\.go
+        linters:
+          - gosec
+        text: "G302|G306|G703"
 formatters:
   enable:
     - gofumpt

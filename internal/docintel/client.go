@@ -315,7 +315,7 @@ func (c *Client) backoff(attempt int) time.Duration {
 
 // withJitter adds a random duration of up to 20 % to d, which must not be negative.
 func withJitter(d time.Duration) time.Duration {
-	return d + time.Duration(rand.Int64N(int64(d)/jitterFractionDivisor+1))
+	return d + time.Duration(rand.Int64N(int64(d)/jitterFractionDivisor+1)) //nolint:gosec // jitter needs no cryptographic randomness
 }
 
 func isRetryableHTTPStatus(statusCode int) bool {
