@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     branches:
-      - '**'
+      - main
   pull_request:
   workflow_dispatch:
   schedule:
@@ -17,12 +17,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-env:
-  # renovate: datasource=github-releases depName=golangci/golangci-lint
-  GOLANGCI_LINT_VERSION: v2.15.0
-  # renovate: datasource=go depName=github.com/go-gremlins/gremlins
-  GREMLINS_VERSION: v0.7.0
-
+# The jobs run Makefile targets; tool versions live in the Makefile.
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -36,29 +31,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with:
-          version: ${{ env.GOLANGCI_LINT_VERSION }}
-          # Build golangci-lint with the Go from go.mod: prebuilt release binaries may be
-          # compiled with an older Go and then refuse to lint a newer module.
-          install-mode: goinstall
-      - name: golangci-lint (GOOS=windows)
-        env:
-          GOOS: windows
-        run: '"$(go env GOPATH)/bin/golangci-lint" run ./...'
-      - name: go mod tidy
-        run: make tidy-check
-      - name: go fix
-        run: make fix-check
-      - name: Dead code
-        run: make deadcode
-      - name: Workflow contract
-        run: scripts/check-workflow-contract.sh
-      - name: No personal paths
-        run: scripts/check-personal-paths.sh
-      - name: Claude Code hook tests
-        run: make test-hooks
+      - name: Install golangci-lint
+        run: make tool-golangci-lint
+      - name: Lint and repository checks
+        run: make -j --output-sync=target lint tidy-check fix-check deadcode policy-check test-hooks fuzz
 
   unit-tests:
     name: test (${{ matrix.os }})
@@ -67,10 +43,10 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            race: true
+            race: -race
           # No -race on Windows: the race detector needs cgo and a C toolchain.
           - os: windows-latest
-            race: false
+            race: ''
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -85,23 +61,20 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      # The Windows runner image has no GNU make.
+      - name: Install make
+        if: ${{ runner.os == 'Windows' }}
+        run: choco install make --no-progress
       - name: Test
         env:
           RACE: ${{ matrix.race }}
         run: |
-          args=()
-          if [ "$RACE" = "true" ]; then
-            args+=(-race)
-          fi
-          go test "${args[@]}" -shuffle=on -json -coverprofile=coverage.out -covermode=atomic ./... 2>&1 \
-            | go tool go-junit-report \
-                -set-exit-code -parser gojson -iocopy -out report.xml
+          make -s test TESTFLAGS=-json RACE="$RACE" 2>&1 \
+            | go tool go-junit-report -set-exit-code -parser gojson -iocopy -out report.xml
       - name: Coverage gate
         if: ${{ matrix.os == 'ubuntu-latest' }}
-        run: make cover
-      - name: Fuzz smoke test
-        if: ${{ matrix.os == 'ubuntu-latest' }}
-        run: make fuzz FUZZTIME=10s
+        # -o test: gate the profile of the step above instead of testing again.
+        run: make -o test cover
       - name: Test summary
         if: ${{ !cancelled() }}
         uses: test-summary/action@37b508cfee6d4d080eedd00b5bb240a6a784a6a5 # v2.6
@@ -152,10 +125,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Install gremlins
-        run: go install "github.com/go-gremlins/gremlins/cmd/gremlins@${GREMLINS_VERSION}"
       - name: Mutation testing
-        run: make mutation
+        run: make tool-gremlins mutation
 
   sonar:
     needs: unit-tests
@@ -211,20 +182,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Cross-compile
-        env:
-          CGO_ENABLED: '0'
-        run: |
-          for target in windows/amd64 windows/arm64 linux/amd64 darwin/arm64; do
-            goos=${target%/*}
-            goarch=${target#*/}
-            ext=""
-            if [ "$goos" = "windows" ]; then ext=".exe"; fi
-            out="bin/Sse-BelMngr-Hermine_${goos}_${goarch}${ext}"
-            echo "::group::${target}"
-            GOOS=$goos GOARCH=$goarch go build -trimpath -ldflags="-s -w" -o "$out" .
-            ls -l "$out"
-            echo "::endgroup::"
-          done
+        run: make cross
       - name: Check GoReleaser config
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:

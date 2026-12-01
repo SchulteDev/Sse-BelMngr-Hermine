@@ -52,14 +52,13 @@
   ],
   customManagers: [
     {
-      description: 'Tool versions pinned in workflows (NAME: v1.2.3) and the Makefile (NAME ?= v1.2.3) via "# renovate:" comments',
+      description: 'Tool versions pinned in the Makefile (NAME ?= v1.2.3) via "# renovate:" comments',
       customType: 'regex',
       managerFilePatterns: [
-        '/^\\.github/workflows/[^/]+\\.ya?ml$/',
         '/^Makefile$/',
       ],
       matchStrings: [
-        '# renovate: datasource=(?<datasource>[a-z-]+?) depName=(?<depName>\\S+?)\\s+[A-Z0-9_]+\\s*(?::=|\\?=|:)\\s*["\']?(?<currentValue>[^\\s"\']+)',
+        '# renovate: datasource=(?<datasource>[a-z-]+?) depName=(?<depName>\\S+?)\\s+[A-Z0-9_]+\\s*\\?=\\s*(?<currentValue>\\S+)',
       ],
     },
   ],

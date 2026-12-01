@@ -109,8 +109,8 @@ When you run the binary yourself, always pass `--beleg-manager-data-directory` p
 
 ## Continuous Integration
 
-- [`ci.yml`](.github/workflows/ci.yml) runs the `make` targets on every push, pull request and
-  weekly, plus the SonarQube Cloud analysis (needs the `SONAR_TOKEN` secret; automatic analysis
+- [`ci.yml`](.github/workflows/ci.yml) runs the `make` targets on pushes to `main`, pull requests
+  and weekly, plus the SonarQube Cloud analysis (needs the `SONAR_TOKEN` secret; automatic analysis
   must be off in SonarQube Cloud).
 - Branch protection requires `test`, `lint`, `build` and `SonarCloud Code Analysis`; keep these
   job names (`make policy-check` guards the first three).
