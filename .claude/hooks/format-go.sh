@@ -26,7 +26,7 @@ case "$file" in
 esac
 
 if ! command -v golangci-lint >/dev/null 2>&1; then
-	echo "format-go hook: golangci-lint not found, $file not formatted or linted (see CONTRIBUTING.md)" >&2
+	echo "format-go hook: golangci-lint not found, $file not formatted or linted (install it with make tools)" >&2
 	exit 0
 fi
 

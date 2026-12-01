@@ -96,7 +96,7 @@ linters:
     maintidx:
       under: 20
     # Package layering: docintel and belegmanager are independent leaves, importer combines them, cli drives
-    # everything. See docs/ARCHITECTURE.md.
+    # everything.
     depguard:
       rules:
         docintel:
