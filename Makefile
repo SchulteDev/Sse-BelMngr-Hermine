@@ -25,6 +25,10 @@ X_TOOLS_VERSION ?= v0.53.0
 # renovate: datasource=go depName=golang.org/x/tools/gopls
 GOPLS_VERSION ?= v0.24.0
 
+# Builds tools with the Go from go.mod: `go install/run pkg@version` would otherwise use the Go the
+# tool's own go.mod asks for, and a tool built with an older Go refuses this module.
+TOOLCHAIN := GOTOOLCHAIN=$$($(GO) env GOVERSION)
+
 # -race needs cgo; run `make test RACE=` where no C toolchain is available.
 RACE ?= -race
 TESTFLAGS ?=
@@ -34,38 +38,29 @@ GREMLINSFLAGS ?=
 COVERPROFILE ?= coverage.out
 FUZZTIME ?= 10s
 
-.PHONY: help check quick fmt fmt-check lint vet test cover mutation vuln tidy-check fix-check \
-	deadcode cross fuzz policy-check test-hooks sonar hooks tools clean
+.PHONY: help check quick fmt lint test cover mutation vuln tidy-check fix-check deadcode cross fuzz \
+	policy-check test-hooks sonar hooks tools tool-golangci-lint tool-govulncheck tool-gremlins tool-gopls clean
 
 help: ## List the targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
 
-check: fmt-check lint vet test cover tidy-check fix-check deadcode cross policy-check test-hooks vuln ## Everything except mutation testing (definition of done)
+check: lint cover tidy-check fix-check deadcode cross policy-check test-hooks vuln ## Everything except mutation testing (definition of done; `make -j check` runs it in parallel)
 
-quick: ## Fast gate: build, vet, lint, tests without race/coverage (used by the Claude Code Stop hook)
-	$(GO) build ./...
-	$(GO) vet ./...
+quick: ## Fast gate: lint and tests without race/coverage (used by the Claude Code Stop hook)
 	$(GOLANGCI_LINT) run --allow-parallel-runners ./...
-	$(GO) test -count=1 ./...
+	$(GO) test ./...
 
 fmt: ## Format all Go files (gofumpt, goimports)
 	$(GOLANGCI_LINT) fmt
 
-fmt-check: ## Fail if formatting would change a file
-	$(GOLANGCI_LINT) fmt --diff
-
-lint: ## golangci-lint for the host and for GOOS=windows
+lint: ## golangci-lint (includes go vet and the formatting check) for the host and for GOOS=windows
 	$(GOLANGCI_LINT) run --allow-parallel-runners ./...
 	GOOS=windows $(GOLANGCI_LINT) run --allow-parallel-runners ./...
-
-vet: ## go vet
-	$(GO) vet ./...
 
 test: ## Tests with race detector, shuffled order and coverage profile
 	$(GO) test $(RACE) -shuffle=on -coverprofile=$(COVERPROFILE) -covermode=atomic $(TESTFLAGS) ./...
 
-cover: ## Coverage gate on the profile from `make test` (thresholds in .testcoverage.yml)
-	@test -f $(COVERPROFILE) || { echo "$(COVERPROFILE) missing, run 'make test' first" >&2; exit 1; }
+cover: test ## Coverage gate on the profile of `make test` (thresholds in .testcoverage.yml)
 	$(GO) run github.com/vladopajic/go-test-coverage/v2@$(GO_TEST_COVERAGE_VERSION) --config=.testcoverage.yml $(COVERFLAGS)
 
 mutation: ## Mutation testing gate (thresholds in .gremlins.yaml; slow)
@@ -81,14 +76,13 @@ fix-check: ## Fail if `go fix` would modernize something
 	$(GO) fix -diff ./...
 	GOOS=windows $(GO) fix -diff ./...
 
-deadcode: ## Fail on unreachable functions (tests count as callers)
-	@bin=$$(mktemp -d); trap 'rm -rf "$$bin"' EXIT; \
-	GOBIN="$$bin" $(GO) install golang.org/x/tools/cmd/deadcode@$(X_TOOLS_VERSION); \
-	for goos in $$($(GO) env GOOS) windows; do \
-		echo "GOOS=$$goos deadcode -test ./..."; \
-		out=$$(GOOS=$$goos "$$bin/deadcode" -test ./...); \
-		if [ -n "$$out" ]; then echo "$$out" >&2; exit 1; fi; \
-	done
+deadcode: deadcode-linux deadcode-windows ## Fail on unreachable functions (tests count as callers)
+
+# -exec sets GOOS for the analysis only; deadcode itself is built for the host.
+deadcode-%:
+	@echo "GOOS=$* deadcode -test ./..."
+	@out=$$($(TOOLCHAIN) $(GO) run -exec 'env GOOS=$*' golang.org/x/tools/cmd/deadcode@$(X_TOOLS_VERSION) -test ./...); \
+	if [ -n "$$out" ]; then echo "$$out" >&2; exit 1; fi
 
 cross: ## Build for windows and darwin, compile the tests for windows
 	GOOS=windows $(GO) build -o /dev/null ./...
@@ -97,13 +91,8 @@ cross: ## Build for windows and darwin, compile the tests for windows
 		echo "GOOS=windows $(GO) test -c ./..."; \
 		GOOS=windows $(GO) test -c -o "$$out/" ./...
 
-fuzz: ## Run every fuzz target for FUZZTIME (default 10s) as a smoke test
-	@grep -rlE '^func Fuzz[A-Za-z0-9_]*\(' --include='*_test.go' . | sort | while read -r file; do \
-		for fn in $$(sed -nE 's/^func (Fuzz[A-Za-z0-9_]*)\(.*/\1/p' "$$file"); do \
-			echo "go test -run='^$$' -fuzz='^$$fn\$$' -fuzztime=$(FUZZTIME) ./$$(dirname "$$file")"; \
-			$(GO) test -run='^$$' -fuzz="^$$fn\$$" -fuzztime=$(FUZZTIME) "./$$(dirname "$$file")"; \
-		done; \
-	done
+fuzz: ## Fuzz the VAT rate parser for FUZZTIME (default 10s) as a smoke test
+	$(GO) test -run='^$$' -fuzz=FuzzParseVATRate -fuzztime=$(FUZZTIME) ./internal/docintel
 
 policy-check: ## Repository rules: no personal paths, required CI jobs present
 	scripts/check-personal-paths.sh
@@ -119,11 +108,16 @@ hooks: ## Use the repository's git hooks (.githooks)
 	git config core.hooksPath .githooks
 	@echo "git hooks enabled: $$(git config core.hooksPath)"
 
-tools: ## Install golangci-lint, govulncheck, gremlins and gopls in the pinned versions (built with the go.mod Go)
-	GOTOOLCHAIN=$$($(GO) env GOVERSION) $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
-	GOTOOLCHAIN=$$($(GO) env GOVERSION) $(GO) install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
-	GOTOOLCHAIN=$$($(GO) env GOVERSION) $(GO) install github.com/go-gremlins/gremlins/cmd/gremlins@$(GREMLINS_VERSION)
-	GOTOOLCHAIN=$$($(GO) env GOVERSION) $(GO) install golang.org/x/tools/gopls@$(GOPLS_VERSION)
+tools: tool-golangci-lint tool-govulncheck tool-gremlins tool-gopls ## Install golangci-lint, govulncheck, gremlins and gopls in the pinned versions (built with the go.mod Go)
+
+tool-golangci-lint:
+	$(TOOLCHAIN) $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+tool-govulncheck:
+	$(TOOLCHAIN) $(GO) install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
+tool-gremlins:
+	$(TOOLCHAIN) $(GO) install github.com/go-gremlins/gremlins/cmd/gremlins@$(GREMLINS_VERSION)
+tool-gopls:
+	$(TOOLCHAIN) $(GO) install golang.org/x/tools/gopls@$(GOPLS_VERSION)
 
 clean: ## Remove generated reports and binaries
 	rm -rf $(COVERPROFILE) report.xml bin/ dist/

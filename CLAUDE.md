@@ -21,7 +21,7 @@ The `Makefile` is the single entry point (`make help` lists targets); CI runs th
 
 ```bash
 make check     # definition of done (everything except mutation)
-make quick     # build, vet, lint, tests – what the Stop hook runs
+make quick     # lint, tests – what the Stop hook runs
 make mutation  # gremlins, slow (~1 min)
 make sonar     # SonarQube Cloud result for the branch (PR=<n>: pull request), after CI ran
 go test -race -run 'TestImporter_Run_belegManager' ./internal/importer   # single test
@@ -34,7 +34,7 @@ installs them in the pinned versions with the go.mod Go.
 
 - `make check` passes. Thresholds (`.testcoverage.yml`, `.gremlins.yaml`) only go up: never
   lower one or add an exclusion to get green; write tests.
-- Hooks (`.claude/hooks/`, tested by `make test-hooks`) report lint/vet findings after each Go
+- Hooks (`.claude/hooks/`, tested by `make test-hooks`) report lint findings after each Go
   edit, block Bash commands that could touch real data, and run `make quick` before you stop:
   fix what they report. After a push, run `make sonar` once CI has finished.
 - Engineering philosophy (guard what you fix, YAGNI, comments, docs): `CONTRIBUTING.md`,

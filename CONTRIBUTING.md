@@ -43,8 +43,8 @@ When you run the binary yourself, always pass `--beleg-manager-data-directory` p
 
 - `make tools`: golangci-lint, govulncheck, gremlins and gopls in the versions pinned in the
   `Makefile`.
-- `make hooks`: git hooks from `.githooks`. `pre-commit` checks formatting and runs
-  golangci-lint, `commit-msg` enforces Conventional Commits, `pre-push` runs `make check`
+- `make hooks`: git hooks from `.githooks`. `pre-commit` runs golangci-lint (formatting
+  included), `commit-msg` enforces Conventional Commits, `pre-push` runs `make -j check`
   (plus `make mutation` after `git config hooks.mutation true`; skip once with
   `git push --no-verify`).
 - Claude Code: run `/plugin install gopls-lsp@claude-plugins-official` (the project enables it;
@@ -84,8 +84,8 @@ When you run the binary yourself, always pass `--beleg-manager-data-directory` p
 
 - Bash commands that mention the real data directory are blocked; its `env` points the data
   directory and the import glob to a non-existent path, so a CLI run without explicit flags fails.
-- After each edit of a `.go` file: format it, run `go vet` and golangci-lint on its package and
-  hand the findings to Claude.
+- After each edit of a `.go` file: format it, run golangci-lint on its package and hand the
+  findings to Claude.
 - LSP reminders (session start, subagents, Go edits until the first LSP call) to navigate with
   gopls.
 - After a `git push`: reminder to run `make sonar` once CI has finished.

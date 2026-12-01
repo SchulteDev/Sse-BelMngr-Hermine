@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Stop hook: when Go files differ from HEAD, runs the fast gate (`make quick`: build, vet, lint,
-# tests) before Claude may finish. On failure it exits 2 with the tail of the output, so Claude
+# Stop hook: when Go files differ from HEAD, runs the fast gate (`make quick`: lint, tests) before
+# Claude may finish. On failure it exits 2 with the tail of the output, so Claude
 # has to fix the problem first. The full gate is `make check`.
 set -uo pipefail
 

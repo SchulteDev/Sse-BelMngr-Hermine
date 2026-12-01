@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PostToolUse hook (Edit|Write|MultiEdit): formats an edited Go file of this repository with
-# `golangci-lint fmt`, then runs `go vet` and `golangci-lint run` on the file's package and hands
-# findings to Claude as additionalContext (at most 40 lines). Never blocks.
+# `golangci-lint fmt`, then runs `golangci-lint run` (which includes go vet) on the file's package
+# and hands findings to Claude as additionalContext (at most 40 lines). Never blocks.
 set -uo pipefail
 
 # shellcheck source=lib.sh
@@ -39,15 +39,12 @@ fi
 pkg=./$(dirname "${file#"$project"/}")
 limit=()
 command -v timeout >/dev/null 2>&1 && limit=(timeout 30)
-findings=$(
-	"${limit[@]}" go vet "$pkg" 2>&1 | grep -v '^#'
-	"${limit[@]}" golangci-lint run --allow-parallel-runners --show-stats=false "$pkg" 2>&1
-)
+findings=$("${limit[@]}" golangci-lint run --allow-parallel-runners --show-stats=false "$pkg" 2>&1)
 [ -n "$findings" ] || exit 0
 
 lines=$(wc -l <<<"$findings")
 [ "$lines" -le 40 ] || findings="$(head -n 40 <<<"$findings")
 ... $((lines - 40)) more lines; run: golangci-lint run $pkg"
-emit_context PostToolUse "go vet / golangci-lint findings in $pkg after editing $file. Fix them now (or say why one is a false positive):
+emit_context PostToolUse "golangci-lint findings in $pkg after editing $file. Fix them now (or say why one is a false positive):
 $findings"
 exit 0
