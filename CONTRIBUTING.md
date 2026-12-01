@@ -57,8 +57,8 @@ When you run the binary yourself, always pass `--beleg-manager-data-directory` p
 | Formatting | `make fmt-check` | `golangci-lint fmt --diff` is empty |
 | Lint | `make lint` | golangci-lint (`.golangci.yml`) clean for the host and `GOOS=windows` |
 | Tests | `make test` | race detector, shuffled order, coverage profile `coverage.out` |
-| Coverage | `make cover` | total ≥ 90 %, package ≥ 85 %, file ≥ 70 % (`.testcoverage.yml`) |
-| Mutation | `make mutation` | efficacy ≥ 90 %, mutant coverage ≥ 90 % (`.gremlins.yaml`); slow, not in `check` |
+| Coverage | `make cover` | thresholds in `.testcoverage.yml` |
+| Mutation | `make mutation` | thresholds in `.gremlins.yaml`; slow, not in `check` |
 | Modules | `make tidy-check` | `go mod tidy -diff` is empty |
 | Modernization | `make fix-check` | `go fix -diff` is empty (host and windows) |
 | Dead code | `make deadcode` | `deadcode -test` reports nothing (host and windows) |

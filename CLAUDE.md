@@ -34,10 +34,9 @@ installs golangci-lint, govulncheck and gremlins in the pinned versions with the
 
 ## Definition of done
 
-- `make check` passes: coverage ≥ 90 % total / 85 % per package / 70 % per file
-  (`.testcoverage.yml`), no dead code (tests count as callers), `go mod tidy`/`go fix` clean,
-  lint clean for linux and `GOOS=windows`. `make mutation` keeps efficacy and mutant coverage
-  ≥ 90 % (own CI job). Never lower a threshold or add an exclusion to get green; write tests.
+- `make check` passes (coverage and mutation thresholds: `.testcoverage.yml`, `.gremlins.yaml`;
+  `make mutation` is a separate CI job). Never lower a threshold or add an exclusion to get green;
+  write tests.
 - Claude Code hooks (`.claude/hooks/`): every edited `.go` file is formatted automatically; Bash
   commands touching `BelegManager-Daten` or running the CLI without
   `--beleg-manager-data-directory` are blocked; when Go files differ from HEAD, stopping runs

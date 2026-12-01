@@ -1,11 +1,12 @@
 # Coverage gate for `make cover` (github.com/vladopajic/go-test-coverage).
-# The profile comes from `make test`; thresholds are percentages.
+# The profile comes from `make test`; thresholds are percentages, set just below the current values
+# (ratchet: raise them when coverage grows, never lower them to get green).
 profile: coverage.out
 
 threshold:
-  file: 70
-  package: 85
-  total: 90
+  file: 85
+  package: 90
+  total: 95
 
 exclude:
   paths:
