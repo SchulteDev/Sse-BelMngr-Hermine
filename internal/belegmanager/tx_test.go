@@ -378,6 +378,25 @@ func TestStore_FindImported(t *testing.T) {
 		assert.Nil(t, unassigned)
 	})
 
+	t.Run("linked Beleg missing", func(t *testing.T) {
+		store, _ := setUp(t)
+		_, execErr := store.db.ExecContext(t.Context(), "DELETE FROM BmDoc_Beleg")
+		require.NoError(t, execErr)
+		filePath := writeFileToImport(t, "invoice content")
+
+		found, unassigned, err := store.FindImported(t.Context(), filePath)
+
+		require.NoError(t, err, "a dangling link must not fail the file on every run")
+		assert.Nil(t, found)
+		require.NotNil(t, unassigned)
+		reimported, importErr := importInTx(t, store, filePath, testBelegData())
+		require.NoError(t, importErr)
+		found, _, err = store.FindImported(t.Context(), filePath)
+		require.NoError(t, err)
+		require.NotNil(t, found)
+		assert.Equal(t, reimported.ID, found.ID, "imported again, then skipped")
+	})
+
 	t.Run("file to import missing", func(t *testing.T) {
 		store, _ := setUp(t)
 

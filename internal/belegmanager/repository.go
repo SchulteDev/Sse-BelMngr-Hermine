@@ -2,6 +2,7 @@ package belegmanager
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -126,7 +127,12 @@ func (r *repository) findBelegByAsset(ctx context.Context, asset *Asset) (*Beleg
 		return nil, fmt.Errorf("%w: no link for BmDoc_Asset %s", errBelegNotFound, asset.UUID)
 	}
 
-	return r.findBelegByUUID(ctx, link.TargetUUID)
+	beleg, findBelegErr := r.findBelegByUUID(ctx, link.TargetUUID)
+	if errors.Is(findBelegErr, sql.ErrNoRows) {
+		return nil, fmt.Errorf("%w: BmDoc_Asset %s links to missing %s", errBelegNotFound, asset.UUID, link.TargetUUID)
+	}
+
+	return beleg, findBelegErr
 }
 
 func (r *repository) findLinkByAssetAsSource(ctx context.Context, asset *Asset) (*Link, error) {
