@@ -59,6 +59,20 @@ Verified against a read-only copy of a real BelegManager database: schema versio
 | D4 | Pin actions by commit SHA; Renovate `config:best-practices` keeps digests fresh. Pin golangci-lint version instead of `latest`. | ★★★ | S |
 | D5 | Track dev tools via `tool` directive in `go.mod` (go-junit-report) instead of `@latest` installs; drop obsolete `-a -installsuffix cgo` flags; add `-trimpath`, version via `-ldflags -X`/`debug.ReadBuildInfo` and a `--version` flag. | ★★★ | S |
 
+## D′. SonarCloud findings (main, 2026-12-01)
+
+Quality gate: passed. Reliability C / Security C, driven by 2 open issues and 3 hotspots, all already covered above:
+
+| Sonar rule | Location | Maps to | Status |
+|------------|----------|---------|--------|
+| `go:S8168` (bug) — add `defer tx.Rollback()` after `BeginTxx` | `hermine/beleg-manager-db.go:83` | A1 | fixed with A1 |
+| `githubactions:S8545` (vulnerability) — `go install …@latest` is not reproducible | `.github/workflows/test.yml:22` | D5 | workflow replaced; final fix: `tool` directive in `go.mod` + `go tool go-junit-report` |
+| 3 hotspots — use full commit SHA for actions | `lint.yml`, `test.yml`, `release-please.yml` | D4 | fixed (all actions SHA-pinned) |
+
+| #  | Recommendation | Rating | Effort |
+|----|----------------|--------|--------|
+| D6 | Coverage is not shown in SonarCloud (automatic analysis cannot import it). Switch to CI-based analysis (`SonarSource/sonarqube-scan-action` after the test job, `sonar.go.coverage.reportPaths=coverage.out`). Needs a `SONAR_TOKEN` repo secret and automatic analysis turned off in SonarCloud. | ★★ | S |
+
 ## E. Documentation
 
 | #  | Recommendation | Rating | Effort |
