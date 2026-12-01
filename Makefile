@@ -22,6 +22,8 @@ GREMLINS_VERSION ?= v0.7.0
 GO_TEST_COVERAGE_VERSION ?= v2.23.0
 # renovate: datasource=go depName=golang.org/x/tools
 X_TOOLS_VERSION ?= v0.53.0
+# renovate: datasource=go depName=golang.org/x/tools/gopls
+GOPLS_VERSION ?= v0.24.0
 
 # -race needs cgo; run `make test RACE=` where no C toolchain is available.
 RACE ?= -race
@@ -117,10 +119,11 @@ hooks: ## Use the repository's git hooks (.githooks)
 	git config core.hooksPath .githooks
 	@echo "git hooks enabled: $$(git config core.hooksPath)"
 
-tools: ## Install golangci-lint, govulncheck and gremlins in the pinned versions (built with the go.mod Go)
+tools: ## Install golangci-lint, govulncheck, gremlins and gopls in the pinned versions (built with the go.mod Go)
 	GOTOOLCHAIN=$$($(GO) env GOVERSION) $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 	GOTOOLCHAIN=$$($(GO) env GOVERSION) $(GO) install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 	GOTOOLCHAIN=$$($(GO) env GOVERSION) $(GO) install github.com/go-gremlins/gremlins/cmd/gremlins@$(GREMLINS_VERSION)
+	GOTOOLCHAIN=$$($(GO) env GOVERSION) $(GO) install golang.org/x/tools/gopls@$(GOPLS_VERSION)
 
 clean: ## Remove generated reports and binaries
 	rm -rf $(COVERPROFILE) report.xml bin/ dist/
