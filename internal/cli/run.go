@@ -46,7 +46,8 @@ func runImport(ctx context.Context, cmd *cobra.Command, cfg Config) error {
 		}
 	}()
 
-	backupPath, backupErr := store.Backup(ctx)
+	runAt := time.Now()
+	backupPath, backupErr := store.Backup(ctx, runAt)
 	if backupErr != nil {
 		return backupErr
 	}
@@ -58,7 +59,7 @@ func runImport(ctx context.Context, cmd *cobra.Command, cfg Config) error {
 	analyzer := docintel.New(docintel.Config{Endpoint: cfg.DIEndpoint, Key: cfg.DIKey, Timeout: cfg.DITimeout})
 	results := importer.New(analyzer, store, cfg.Concurrency).Run(ctx, filesToImport)
 
-	logFilePath, logErr := importer.WriteLogFile(store.DataDir(), time.Now(), results)
+	logFilePath, logErr := importer.WriteLogFile(store.DataDir(), runAt, results)
 	if logErr != nil {
 		logger.Warn("Failed to write CSV import log", slog.Any("error", logErr))
 	} else {

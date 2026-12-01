@@ -60,7 +60,7 @@ Packages (details: `docs/ARCHITECTURE.md`, decisions: `docs/adr/`):
 - `internal/docintel` – raw REST client: submit, poll `Operation-Location`, retry 408/429/5xx with
   backoff + `Retry-After`, per-document `--di-timeout`.
 - `internal/belegmanager` – `Store`: open + validate DB (schema **22003**, six `BmDoc_*` tables,
-  else refuse), `VACUUM INTO` backup `BelegManager-schultedevbackup-<yyyyMMddHHmmss>.db4`, opt-in
+  else refuse), `VACUUM INTO` backup `BelegManager-schultedevbackup-<yyyyMMddHHmmss.SSS>.db4`, opt-in
   pruning (`--keep-backups`, default 0 = keep all). `Tx`: writes rows, removes copied files on rollback.
 - `internal/importer` – errgroup worker pool (`--concurrency`), single writer, one transaction per
   document, invoice → Beleg mapping, `_import-log-<timestamp>.csv` in the data directory.

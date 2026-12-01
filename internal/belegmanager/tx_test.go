@@ -82,7 +82,7 @@ func TestTx_sameNameAndSizeButDifferentContentCreatesNewBeleg(t *testing.T) {
 	dataDir := t.TempDir()
 	copyDatabaseFixture(t, dataDir)
 	store := openStore(t, dataDir)
-	store.now = fakeClock(time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), time.Second)
+	store.now = func() time.Time { return time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC) }
 
 	firstBeleg, firstErr := importInTx(t, store, writeFileToImport(t, "first invoice"), testBelegData())
 	require.NoError(t, firstErr)

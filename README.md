@@ -110,7 +110,7 @@ desktop, otherwise usually `~/Documents`). With a `.env` file as above (`chmod 6
 
 ```console
 $ Sse-BelMngr-Hermine --files-to-import-glob "$HOME/Dokumente/Rechnungen/**/*.{pdf,PDF}"
-time=09:55:20 level=INFO msg="Backed up BelegManager database" backup_file=/home/max/Dokumente/BelegManager-Daten/BelegManager-schultedevbackup-20261201095520.db4
+time=09:55:20 level=INFO msg="Backed up BelegManager database" backup_file=/home/max/Dokumente/BelegManager-Daten/BelegManager-schultedevbackup-20261201095520.417.db4
 time=09:55:23 level=INFO msg="New Beleg created" file=/home/max/Dokumente/Rechnungen/cafe1.pdf document=1 beleg_id=123 beleg_name="Caffè from Bar Centrale to Max Mustermann"
 ```
 
@@ -151,7 +151,7 @@ KEEP_BACKUPS=20
 
 1. Finds the files matching `--files-to-import-glob`; if there are none, it stops here.
 2. Checks the database (schema version 22003 and the required tables), otherwise refuses to run.
-3. Backs up the database to `BelegManager-schultedevbackup-<yyyyMMddHHmmss>.db4` next to it; with
+3. Backs up the database to `BelegManager-schultedevbackup-<yyyyMMddHHmmss.SSS>.db4` next to it; with
    `--keep-backups N` (N > 0) only the N newest backups are kept.
 4. Skips files that were already imported unchanged (see [Re-Imports](#re-imports)).
 5. Analyzes the other files, at most `--concurrency` at a time. Network errors and HTTP 408, 429 and
@@ -194,8 +194,8 @@ imported as a new document and Beleg.
 
 ### CSV Import Log
 
-`_import-log-<yyyyMMddHHmmss>.csv` has one row per analyzed document, or per file if it was skipped
-or its analysis failed:
+`_import-log-<yyyyMMddHHmmss.SSS>.csv` (named like the run's backup) has one row per analyzed
+document, or per file if it was skipped or its analysis failed:
 
 ```csv
 OriginalPath,BelegID,BelegName,BelegDate,InvoiceTotal,InvoiceTotalConfidence,VatRate,Status,Error

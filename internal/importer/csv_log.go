@@ -15,9 +15,6 @@ import (
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/docintel"
 )
 
-// logFileTimestamp is the time format in the name of the CSV import log.
-const logFileTimestamp = "20060102150405"
-
 // Values of the Status column of the CSV import log.
 const (
 	statusImported = "imported"
@@ -25,15 +22,16 @@ const (
 	statusFailed   = "failed"
 )
 
-// LogFileName returns the name of the CSV import log written at t, e.g. _import-log-20261201093000.csv.
+// LogFileName returns the name of the CSV import log of the run at t, e.g. _import-log-20261201093000.123.csv.
 func LogFileName(t time.Time) string {
-	return fmt.Sprintf("_import-log-%s.csv", t.Format(logFileTimestamp))
+	return fmt.Sprintf("_import-log-%s.csv", t.Format(belegmanager.RunTimestampLayout))
 }
 
 // WriteLogFile writes the CSV import log of results into dir, named after t (see LogFileName), and returns its path.
+// An existing file is not overwritten.
 func WriteLogFile(dir string, t time.Time, results []Result) (string, error) {
 	logFilePath := filepath.Join(dir, LogFileName(t))
-	logFile, err := os.Create(logFilePath)
+	logFile, err := os.OpenFile(logFilePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", fmt.Errorf("failed to create CSV log file: %w", err)
 	}

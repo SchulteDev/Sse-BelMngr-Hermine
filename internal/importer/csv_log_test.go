@@ -94,13 +94,21 @@ func TestWriteLog(t *testing.T) {
 func TestWriteLogFile(t *testing.T) {
 	dir := t.TempDir()
 
-	logFilePath, err := WriteLogFile(dir, time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), []Result{{File: testFile}})
+	runAt := time.Date(2026, 12, 1, 9, 30, 0, 123456789, time.UTC)
+
+	logFilePath, err := WriteLogFile(dir, runAt, []Result{{File: testFile}})
 
 	require.NoError(t, err)
-	assert.Equal(t, filepath.Join(dir, "_import-log-20261201093000.csv"), logFilePath)
+	assert.Equal(t, filepath.Join(dir, "_import-log-20261201093000.123.csv"), logFilePath)
 	content, readErr := os.ReadFile(logFilePath)
 	require.NoError(t, readErr)
 	assert.Contains(t, string(content), "a.pdf,,,,,,,imported,\n")
+
+	_, err = WriteLogFile(dir, runAt, nil)
+	require.ErrorIs(t, err, os.ErrExist, "an existing log must not be overwritten")
+	unchanged, readErr := os.ReadFile(logFilePath)
+	require.NoError(t, readErr)
+	assert.Equal(t, content, unchanged)
 }
 
 func TestWriteLogFile_missingDirectory(t *testing.T) {

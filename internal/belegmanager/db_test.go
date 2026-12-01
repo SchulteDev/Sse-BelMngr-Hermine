@@ -83,11 +83,11 @@ func TestStore_Backup(t *testing.T) {
 	require.NoError(t, os.Mkdir(dataDir, 0o750))
 	copyDatabaseFixture(t, dataDir)
 	store := openStore(t, dataDir)
-	store.now = fakeClock(time.Date(2026, 12, 1, 9, 30, 15, 0, time.UTC), 0)
+	runAt := time.Date(2026, 12, 1, 9, 30, 15, 123456789, time.UTC)
 
-	backupPath, backupErr := store.Backup(t.Context())
+	backupPath, backupErr := store.Backup(t.Context(), runAt)
 	require.NoError(t, backupErr)
-	assert.Equal(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20261201093015.db4"), backupPath)
+	assert.Equal(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20261201093015.123.db4"), backupPath)
 
 	backupDB, openBackupErr := openSQLiteDB(t.Context(), backupPath)
 	require.NoError(t, openBackupErr, "backup must be a valid SQLite database")
@@ -95,8 +95,8 @@ func TestStore_Backup(t *testing.T) {
 	require.NoError(t, checkSupportedDBVersion(t.Context(), backupDB), "backup must be a valid BelegManager database")
 	require.NoError(t, checkPresupposedTables(t.Context(), backupDB), "backup must be a valid BelegManager database")
 
-	_, secondBackupErr := store.Backup(t.Context())
-	require.ErrorIs(t, secondBackupErr, os.ErrExist, "an existing backup must not be overwritten")
+	_, secondBackupErr := store.Backup(t.Context(), runAt)
+	require.ErrorContains(t, secondBackupErr, "already exists", "an existing backup must not be overwritten")
 }
 
 func TestStore_PruneBackups(t *testing.T) {
@@ -111,12 +111,13 @@ func TestStore_PruneBackups(t *testing.T) {
 		"BelegManager-schultedevbackup-20200101000000.txt",
 		"Other-schultedevbackup-20200101000000.db4",
 	}
-	// Created in non-chronological order, so that sorting by name in the directory listing is not relied upon.
+	// Created in non-chronological order, so that sorting by name in the directory listing is not relied upon;
+	// names with seconds only are those of older versions.
 	backups := []string{
-		"BelegManager-schultedevbackup-20251231235959.db4",
+		"BelegManager-schultedevbackup-20261201093015.456.db4",
 		"BelegManager-schultedevbackup-20240101000000.db4",
 		"BelegManager-schultedevbackup-20261201093015.db4",
-		"BelegManager-schultedevbackup-20250601120000.db4",
+		"BelegManager-schultedevbackup-20250601120000.999.db4",
 	}
 	for _, name := range slices.Concat(unrelatedFiles, backups) {
 		require.NoError(t, os.WriteFile(filepath.Join(dataDir, name), []byte("x"), 0o600))
@@ -127,16 +128,24 @@ func TestStore_PruneBackups(t *testing.T) {
 	for _, name := range unrelatedFiles {
 		assert.FileExists(t, filepath.Join(dataDir, name))
 	}
+	kept := []string{
+		"BelegManager-schultedevbackup-20261201093015.db4",
+		"BelegManager-schultedevbackup-20261201093015.456.db4",
+	}
 	assert.NoFileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20240101000000.db4"))
-	assert.NoFileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20250601120000.db4"))
-	assert.FileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20251231235959.db4"))
-	assert.FileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20261201093015.db4"))
+	assert.NoFileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20250601120000.999.db4"))
+	for _, name := range kept {
+		assert.FileExists(t, filepath.Join(dataDir, name))
+	}
 
-	require.NoError(t, store.PruneBackups(t.Context(), 2), "as many backups as to keep")
+	require.NoError(t, store.PruneBackups(t.Context(), 1), "milliseconds order backups of the same second")
+	assert.NoFileExists(t, filepath.Join(dataDir, kept[0]))
+	assert.FileExists(t, filepath.Join(dataDir, kept[1]))
+
+	require.NoError(t, store.PruneBackups(t.Context(), 1), "as many backups as to keep")
 	require.NoError(t, store.PruneBackups(t.Context(), 3), "fewer backups than to keep")
 	require.NoError(t, store.PruneBackups(t.Context(), 0), "0 keeps all backups")
-	assert.FileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20251231235959.db4"))
-	assert.FileExists(t, filepath.Join(dataDir, "BelegManager-schultedevbackup-20261201093015.db4"))
+	assert.FileExists(t, filepath.Join(dataDir, kept[1]))
 }
 
 func Test_newBmDocUUID(t *testing.T) {
@@ -179,13 +188,4 @@ func openStore(t *testing.T, dataDir string) *Store {
 	t.Cleanup(func() { assert.NoError(t, store.Close()) })
 
 	return store
-}
-
-// fakeClock returns a clock starting at start and advancing by step per call.
-func fakeClock(start time.Time, step time.Duration) func() time.Time {
-	current := start.Add(-step)
-	return func() time.Time {
-		current = current.Add(step)
-		return current
-	}
 }

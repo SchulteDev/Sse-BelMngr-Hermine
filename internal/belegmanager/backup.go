@@ -16,15 +16,12 @@ import (
 
 const backupInfix = "-schultedevbackup-"
 
-// Backup writes a consistent snapshot of the database next to it
-// (`BelegManager-schultedevbackup-YYYYMMDDhhmmss.db4`) using `VACUUM INTO` and returns the backup's path.
-func (s *Store) Backup(ctx context.Context) (string, error) {
+// Backup writes a consistent snapshot of the database next to it, named after the run time at (e.g.
+// `BelegManager-schultedevbackup-20261201093015.123.db4`), using `VACUUM INTO`, and returns the backup's path.
+// `VACUUM INTO` refuses to overwrite an existing backup.
+func (s *Store) Backup(ctx context.Context, at time.Time) (string, error) {
 	fpWithoutFileEnding := strings.TrimSuffix(s.dbPath, DatabaseFileExtension)
-	backupPath := fpWithoutFileEnding + backupInfix + s.now().Format(flatDateTime) + DatabaseFileExtension
-
-	if _, statErr := os.Stat(backupPath); statErr == nil {
-		return "", fmt.Errorf("backup file %q already exists: %w", backupPath, os.ErrExist)
-	}
+	backupPath := fpWithoutFileEnding + backupInfix + at.Format(RunTimestampLayout) + DatabaseFileExtension
 
 	vacuumIntoQuery := "VACUUM INTO " + quoteSQLiteStringLiteral(backupPath)
 	if _, vacuumErr := s.db.ExecContext(ctx, vacuumIntoQuery); vacuumErr != nil {
@@ -39,7 +36,8 @@ func quoteSQLiteStringLiteral(s string) string {
 }
 
 // PruneBackups deletes the oldest backups so that at most keep backups remain. keep <= 0 keeps all backups.
-// Only files matching the backup naming pattern with a valid timestamp are considered.
+// Only files matching the backup naming pattern with a valid timestamp, with or without milliseconds, are
+// considered.
 func (s *Store) PruneBackups(ctx context.Context, keep int) error {
 	if keep <= 0 {
 		return nil
@@ -83,6 +81,7 @@ func listBackups(dbFilePath string) ([]backupFile, error) {
 			continue
 		}
 		rawTimestamp := strings.TrimSuffix(strings.TrimPrefix(name, backupPrefix), DatabaseFileExtension)
+		// Parsing accepts the fractional seconds of RunTimestampLayout even though flatDateTime lacks them.
 		if timestamp, parseErr := time.Parse(flatDateTime, rawTimestamp); parseErr == nil {
 			backups = append(backups, backupFile{name: name, timestamp: timestamp})
 		}

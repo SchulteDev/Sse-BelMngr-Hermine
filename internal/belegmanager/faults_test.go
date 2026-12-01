@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -197,7 +198,7 @@ func TestStore_Backup_failure(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	backupPath, err := store.Backup(ctx)
+	backupPath, err := store.Backup(ctx, time.Now())
 
 	require.ErrorIs(t, err, context.Canceled)
 	require.ErrorContains(t, err, "failed to back up BelegManager database")

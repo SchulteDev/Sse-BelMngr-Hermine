@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -156,11 +157,13 @@ type e2eRun struct {
 }
 
 // runRootCommand runs the real root command for the files in importDir against the data directory dataDir and
-// Document Intelligence at diEndpoint. The CSV import log and the database backup of the run are read and then
-// removed, because their names have a resolution of one second and the next run must not find them.
+// Document Intelligence at diEndpoint, and reads the CSV import log and the database backup the run wrote.
 func runRootCommand(ctx context.Context, t *testing.T, importDir, dataDir, diEndpoint string) e2eRun {
 	t.Helper()
 
+	logPattern := filepath.Join(dataDir, "_import-log-*.csv")
+	backupPattern := filepath.Join(dataDir, "BelegManager-schultedevbackup-*.db4")
+	logsBefore, backupsBefore := glob(t, logPattern), glob(t, backupPattern)
 	var out bytes.Buffer
 	args := []string{
 		"--" + flagFilesToImportGlob, filepath.Join(importDir, "*.png"),
@@ -173,8 +176,7 @@ func runRootCommand(ctx context.Context, t *testing.T, importDir, dataDir, diEnd
 	run := e2eRun{exitCode: Execute(ctx, BuildInfo{}, args, &out, &out), output: out.String()}
 	t.Log("Output of the run:\n" + run.output)
 
-	logFiles, logGlobErr := filepath.Glob(filepath.Join(dataDir, "_import-log-*.csv"))
-	require.NoError(t, logGlobErr)
+	logFiles := newFiles(logsBefore, glob(t, logPattern))
 	require.Len(t, logFiles, 1, "every run that found files writes a CSV import log")
 	logContent, readErr := os.ReadFile(logFiles[0])
 	require.NoError(t, readErr)
@@ -185,16 +187,25 @@ func runRootCommand(ctx context.Context, t *testing.T, importDir, dataDir, diEnd
 		[]string{"OriginalPath", "BelegID", "BelegName", "BelegDate", "InvoiceTotal", "InvoiceTotalConfidence", "VatRate", "Status", "Error"},
 		rows[0])
 	run.csvRows = rows[1:]
-	require.NoError(t, os.Remove(logFiles[0]))
-
-	backups, backupGlobErr := filepath.Glob(filepath.Join(dataDir, "BelegManager-schultedevbackup-*.db4"))
-	require.NoError(t, backupGlobErr)
-	for _, backup := range backups {
+	for _, backup := range newFiles(backupsBefore, glob(t, backupPattern)) {
 		run.backups = append(run.backups, filepath.Base(backup))
-		require.NoError(t, os.Remove(backup))
 	}
 
 	return run
+}
+
+func glob(t *testing.T, pattern string) []string {
+	t.Helper()
+
+	matches, err := filepath.Glob(pattern)
+	require.NoError(t, err)
+
+	return matches
+}
+
+// newFiles returns the files of after that are not in before.
+func newFiles(before, after []string) []string {
+	return slices.DeleteFunc(after, func(file string) bool { return slices.Contains(before, file) })
 }
 
 // dumpTables returns all rows of the BelegManager tables the import writes, by table, ordered by id.
@@ -238,15 +249,18 @@ func openTestDB(t *testing.T, dataDir string) *sqlx.DB {
 	return db
 }
 
-// dataDirFiles returns the names of the files in dataDir.
+// dataDirFiles returns the names of the files in dataDir without the backups and CSV import logs every run adds.
 func dataDirFiles(t *testing.T, dataDir string) []string {
 	t.Helper()
 
 	entries, readErr := os.ReadDir(dataDir)
 	require.NoError(t, readErr)
-	names := make([]string, 0, len(entries))
+	var names []string
 	for _, entry := range entries {
-		names = append(names, entry.Name())
+		name := entry.Name()
+		if !strings.HasPrefix(name, "_import-log-") && !strings.HasPrefix(name, "BelegManager-schultedevbackup-") {
+			names = append(names, name)
+		}
 	}
 
 	return names
@@ -328,7 +342,7 @@ func Test_e2e(t *testing.T) {
 		assert.Equal(t, 1, analyzeRequests)
 		assert.Equal(t, 2, pollRequests, "polled while running and once succeeded")
 		require.Len(t, run.backups, 1)
-		assert.Regexp(t, `^BelegManager-schultedevbackup-\d{14}\.db4$`, run.backups[0])
+		assert.Regexp(t, `^BelegManager-schultedevbackup-\d{14}\.\d{3}\.db4$`, run.backups[0])
 		copied, copyErr := os.ReadFile(filepath.Join(dataDir, "invoice.png"))
 		require.NoError(t, copyErr, "the file is copied into the data directory")
 		assert.Equal(t, fixtures.invoice, copied)

@@ -12,11 +12,13 @@ limit with a default of 10 was proposed.
 
 ## Decision
 
-- Back up with SQLite `VACUUM INTO 'BelegManager-schultedevbackup-<yyyyMMddHHmmss>.db4'` next to the
-  database, after the schema has been validated and before anything is written. An existing backup
-  file with the same name is an error, never overwritten. A failed backup aborts the run.
+- Back up with SQLite `VACUUM INTO 'BelegManager-schultedevbackup-<yyyyMMddHHmmss.SSS>.db4'` next to
+  the database, after the schema has been validated and before anything is written. The run's CSV
+  import log carries the same timestamp. `VACUUM INTO` refuses an existing backup file with the same
+  name, so it is never overwritten. A failed backup aborts the run.
 - Pruning is opt-in: `--keep-backups N` deletes all but the N newest backups (matched by the exact
-  name pattern and a parsable timestamp); the default `0` keeps all of them. Pruning failures are
+  name pattern and a parsable timestamp, with or without the milliseconds older versions did not
+  write); the default `0` keeps all of them. Pruning failures are
   only warnings.
 
 ## Consequences

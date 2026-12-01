@@ -24,6 +24,9 @@ const (
 	DatabaseFileExtension = ".db4"
 	// DatabaseFileName is the name of the BelegManager database within the data directory.
 	DatabaseFileName = "BelegManager" + DatabaseFileExtension
+	// RunTimestampLayout is the time layout in the names of the files a run writes (database backup, CSV import
+	// log), e.g. 20261201093015.123. Milliseconds keep the names of consecutive runs apart.
+	RunTimestampLayout = "20060102150405.000"
 
 	supportedDBVersion      = 22003
 	flatDateTime            = "20060102150405"
