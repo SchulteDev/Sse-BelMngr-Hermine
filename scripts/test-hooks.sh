@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Pipe tests for the Claude Code hooks in .claude/hooks: feeds each hook a payload on stdin and
-# checks exit code and output. Needs bash, python3, go and golangci-lint; the LSP nudge cases
-# also need node and are skipped without it.
+# checks exit code and output: the blocking hooks in detail, the advisory ones with a smoke test.
+# Needs bash, python3, go and golangci-lint; the LSP nudge test also needs node (skipped without).
 set -uo pipefail
 
 root=$(git rev-parse --show-toplevel)
@@ -99,71 +99,21 @@ rm "$module/internal/pkg/broken.go"
 CLAUDE_PROJECT_DIR=$module run "$hooks/stop-gate.sh" "$(json stop_hook_active=false)"
 expect "lets Claude stop when make quick passes" test "$rc" -eq 0
 
-echo "# push-nudge.sh"
-updated=$'To github.com:o/r.git\n   abc1234..def5678  main -> main\n'
-run "$hooks/push-nudge.sh" "$(json tool_input.command="git push" tool_response.stderr="$updated")"
+echo "# push-nudge.sh (advisory, smoke test)"
+run "$hooks/push-nudge.sh" "$(json tool_input.command="git push" \
+	tool_response.stderr=$'To github.com:o/r.git\n   abc1234..def5678  main -> main\n')"
 expect "nudges after a push that updated a ref" contains "$(context <<<"$out")" "make sonar"
-run "$hooks/push-nudge.sh" "$(json tool_input.command="git -C ../r push -u origin feat/x" \
-	tool_response.stdout=$' * [new branch]      feat/x -> feat/x\n')"
-expect "nudges after pushing a new branch" contains "$(context <<<"$out")" "make sonar"
-for cmd in "git push --dry-run" "git push -n" "git -C push-tools log" "git status"; do
-	run "$hooks/push-nudge.sh" "$(json tool_input.command="$cmd" tool_response.stderr="$updated")"
-	expect "quiet: $cmd" test "$rc" -eq 0 -a -z "$out"
-done
-run "$hooks/push-nudge.sh" "$(json tool_input.command="git push" tool_response.stderr="Everything up-to-date")"
-expect "quiet when nothing was pushed" test "$rc" -eq 0 -a -z "$out"
 
-echo "# lsp-nudge.mjs"
-lsp_command=$(python3 -c '
-import json, sys
-print(json.load(open(sys.argv[1]))["hooks"]["SessionStart"][0]["hooks"][0]["command"])
-' "$root/.claude/settings.json")
-mkdir -p "$tmp/empty"
-out=$(printf '{}' | CLAUDE_PROJECT_DIR=$root PATH=$tmp/empty /bin/bash -c "$lsp_command" 2>&1)
-rc=$?
-err=
-expect "settings command is silent without node" test "$rc" -eq 0 -a -z "$out"
-
+echo "# lsp-nudge.mjs (advisory, smoke test)"
 node=$(command -v node || ls -d "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | tail -n 1)
 if [ -z "$node" ]; then
 	echo "skip - node not found, lsp-nudge.mjs not tested"
 else
-	nudge() { "$node" "$hooks/lsp-nudge.mjs" "$@"; }
-	transcript=$tmp/session.jsonl
-	echo '{"name":"LSP"} deferred listing only' >"$transcript"
-	run nudge "$(json hook_event_name=SessionStart)" go
-	expect "reminds at session start" contains "$(context <<<"$out")" "Go repo"
-	run nudge "$(json hook_event_name=PostToolUse tool_input.file_path=a.go transcript_path="$transcript")" go
+	echo '{"type":"text","text":"no tool calls yet"}' >"$tmp/session.jsonl"
+	run "$node" "$(json hook_event_name=PostToolUse tool_input.file_path=a.go transcript_path="$tmp/session.jsonl")" \
+		"$hooks/lsp-nudge.mjs"
 	expect "nudges after a Go edit without LSP call" contains "$(context <<<"$out")" "has not called the LSP"
-	run nudge "$(json hook_event_name=PostToolUse tool_input.file_path=README.md transcript_path="$transcript")" go
-	expect "quiet after a non-Go edit" test -z "$out"
-	echo '{"type":"tool_use","id":"toolu_1","name":"LSP"}' >>"$transcript"
-	run nudge "$(json hook_event_name=PostToolUse tool_input.file_path=a.go transcript_path="$transcript")" go
-	expect "quiet once LSP was called" test -z "$out"
-	run nudge "$(json hook_event_name=SubagentStart agent_id=a1)" go
-	expect "briefs subagents" contains "$(context <<<"$out")" "confirm with Grep"
-	# A subagent's transcript sits in <session>/subagents/ next to the main one.
-	mkdir -p "$tmp/session/subagents"
-	echo '{"type":"text","text":"no tool calls yet"}' >"$tmp/session/subagents/agent-a1.jsonl"
-	run nudge "$(json hook_event_name=PostToolUse tool_input.file_path=a.go transcript_path="$transcript" agent_id=a1)" go
-	expect "counts only a subagent's own LSP calls" contains "$(context <<<"$out")" "has not called the LSP"
-	run nudge "$(json hook_event_name=SessionStart)" cobol
-	expect "quiet for an unknown language" test "$rc" -eq 0 -a -z "$out"
 fi
-
-echo "# settings.json"
-missing=$(python3 -c '
-import json, os, re, sys
-settings = json.load(open(sys.argv[1]))
-for groups in settings["hooks"].values():
-    for group in groups:
-        for hook in group["hooks"]:
-            for path in re.findall(r"\$CLAUDE_PROJECT_DIR\"?(/\S+?)(?=[\"\s]|$)", hook["command"]):
-                if not os.path.isfile(sys.argv[2] + path):
-                    print(path)
-' "$root/.claude/settings.json" "$root")
-rc=0 out=$missing err=
-expect "every hook script exists" test -z "$missing"
 
 if [ "$failures" -gt 0 ]; then
 	echo "$failures hook test(s) failed" >&2

@@ -1,11 +1,7 @@
 # Shared helpers for the Claude Code hooks in this directory (sourced, not executed).
 
-# Go toolchain from go.mod and installed tools (golangci-lint, gremlins, ...).
-export PATH="$PATH:$HOME/go/bin"
-for toolchain in "$HOME"/go/pkg/mod/golang.org/toolchain@*/bin; do
-	[ -d "$toolchain" ] && PATH="$toolchain:$PATH"
-done
-unset toolchain
+# shellcheck source=../../scripts/go-env.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../scripts/go-env.sh"
 
 # hook_input reads the hook payload (JSON) from stdin into $HOOK_INPUT.
 hook_input() {

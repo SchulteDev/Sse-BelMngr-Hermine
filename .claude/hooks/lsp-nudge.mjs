@@ -1,4 +1,4 @@
-// Advisory LSP nudge. Run: node <this> go
+// Advisory LSP nudge for Go. Run: node <this>
 //
 // SessionStart: reminds once to prefer the LSP tool (gopls) for Go symbol navigation and renames.
 // PostToolUse (matcher "Edit|Write|MultiEdit"): after an edit to a .go file, repeats the reminder until the
@@ -11,19 +11,10 @@
 import { readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
-const LANGS = {
-  go: {
-    label: 'Go',
-    lsp: 'the deferred LSP tool (gopls; load via ToolSearch select:LSP)',
-    files: /\.go$/,
-  },
-};
+const LSP = 'the deferred LSP tool (gopls; load via ToolSearch select:LSP)';
 
 // Only a tool_use entry counts; the deferred-tools listing and quoted text also contain "LSP".
 const LSP_CALL = /"type":"tool_use","id":"[^"]+","name":"LSP"/;
-
-const cfg = LANGS[process.argv[2]];
-if (!cfg) process.exit(0);
 
 const emit = (hookEventName, additionalContext) => {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext } }));
@@ -59,18 +50,18 @@ process.stdin.on('end', () => {
 
   if (payload.hook_event_name === 'PostToolUse') {
     const file = payload.tool_input?.file_path ?? '';
-    if (!cfg.files.test(file) || usedLsp(transcriptOf(payload))) process.exit(0);
+    if (!file.endsWith('.go') || usedLsp(transcriptOf(payload))) process.exit(0);
 
     emit(
       'PostToolUse',
-      `You just edited ${file}, and this session has not called the LSP tool yet. Load ${cfg.lsp} and check ` +
+      `You just edited ${file}, and this session has not called the LSP tool yet. Load ${LSP} and check ` +
         `the symbols you touched (findReferences on a changed exported identifier, hover after the edit) before ` +
-        `moving on. This repeats on every ${cfg.label} edit until LSP is used.`,
+        `moving on. This repeats on every Go edit until LSP is used.`,
     );
   }
   const reminder =
-    `This is a ${cfg.label} repo. For a symbol's definition/references or a rename, prefer ` +
-    `${cfg.lsp} over grepping or reading around. Plain text search (comments/strings/config) is fine with Grep.`;
+    `This is a Go repo. For a symbol's definition/references or a rename, prefer ` +
+    `${LSP} over grepping or reading around. Plain text search (comments/strings/config) is fine with Grep.`;
   if (payload.hook_event_name === 'SessionStart') emit('SessionStart', reminder);
   if (payload.hook_event_name !== 'SubagentStart') process.exit(0);
 
