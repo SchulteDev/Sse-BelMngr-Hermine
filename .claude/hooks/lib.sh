@@ -29,3 +29,11 @@ if isinstance(value, bool):
 print("" if value is None else value)
 ' "$1" <<<"$HOOK_INPUT"
 }
+
+# emit_context EVENT TEXT prints TEXT as additionalContext for Claude (hookSpecificOutput JSON).
+emit_context() {
+	python3 -c '
+import json, sys
+print(json.dumps({"hookSpecificOutput": {"hookEventName": sys.argv[1], "additionalContext": sys.argv[2]}}))
+' "$1" "$2"
+}

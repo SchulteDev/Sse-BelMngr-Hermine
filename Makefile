@@ -33,12 +33,12 @@ COVERPROFILE ?= coverage.out
 FUZZTIME ?= 10s
 
 .PHONY: help check quick fmt fmt-check lint vet test cover mutation vuln tidy-check fix-check \
-	deadcode cross fuzz policy-check sonar hooks tools clean
+	deadcode cross fuzz policy-check test-hooks sonar hooks tools clean
 
 help: ## List the targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
 
-check: fmt-check lint vet test cover tidy-check fix-check deadcode cross policy-check vuln ## Everything except mutation testing (definition of done)
+check: fmt-check lint vet test cover tidy-check fix-check deadcode cross policy-check test-hooks vuln ## Everything except mutation testing (definition of done)
 
 quick: ## Fast gate: build, vet, lint, tests without race/coverage (used by the Claude Code Stop hook)
 	$(GO) build ./...
@@ -106,6 +106,9 @@ fuzz: ## Run every fuzz target for FUZZTIME (default 10s) as a smoke test
 policy-check: ## Repository rules: no personal paths, required CI jobs present
 	scripts/check-personal-paths.sh
 	scripts/check-workflow-contract.sh
+
+test-hooks: ## Pipe tests for the Claude Code hooks in .claude/hooks
+	scripts/test-hooks.sh
 
 sonar: ## SonarQube Cloud findings for the current branch (BRANCH=main, PR=<number>); needs CI to have run
 	scripts/sonar-status.sh

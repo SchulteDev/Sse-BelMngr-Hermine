@@ -57,6 +57,8 @@ jobs:
         run: scripts/check-workflow-contract.sh
       - name: No personal paths
         run: scripts/check-personal-paths.sh
+      - name: Claude Code hook tests
+        run: make test-hooks
 
   unit-tests:
     name: test (${{ matrix.os }})
