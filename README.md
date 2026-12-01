@@ -207,6 +207,7 @@ which is also logged as a warning.
   engineering philosophy, commits and releases
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): packages, run sequence, invariants, logging,
   BelegManager data model
+- [GLOSSARY.md](GLOSSARY.md): domain terms (Beleg, asset, import, …) and the words to avoid
 - [docs/adr](docs/adr): design decisions and their reasons
 - [docs/agents](docs/agents): issue tracker, triage labels and domain-doc rules for agent skills
 - [SECURITY.md](SECURITY.md): supported versions, reporting a vulnerability, notes for users
