@@ -69,4 +69,6 @@ BelegManager data model as used here (we do not own this schema; match what the 
 - Commits follow Conventional Commits; release-please derives versions and CHANGELOG.md from them
   (do not edit CHANGELOG.md by hand). Releases ship binaries via GoReleaser (`.goreleaser.yaml`).
 - GitHub Actions are pinned by commit SHA with a version comment; Renovate updates them.
+- Branch protection requires the checks `test`, `lint`, `build` and `SonarCloud Code Analysis`;
+  keep these job names in `ci.yml` (`test` is the gate job over the OS matrix).
 - `docs/modernization-audit-2026-12.md` holds the rated improvement backlog and its status.
