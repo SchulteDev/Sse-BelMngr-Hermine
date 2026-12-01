@@ -4,46 +4,22 @@ import (
 	"bytes"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
-
-	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
-
-func Test_parseLogLevel(t *testing.T) {
-	tests := map[string]slog.Level{
-		"trace": logctx.LevelTrace,
-		"debug": slog.LevelDebug,
-		"info":  slog.LevelInfo,
-		"":      slog.LevelInfo,
-		"warn":  slog.LevelWarn,
-		"error": slog.LevelError,
-		"fatal": slog.LevelError,
-		"panic": slog.LevelError,
-		"DEBUG": slog.LevelDebug,
-	}
-	for input, expected := range tests {
-		level, ok := parseLogLevel(input)
-		assert.True(t, ok, input)
-		assert.Equal(t, expected, level, input)
-	}
-
-	level, ok := parseLogLevel("verbose")
-	assert.False(t, ok)
-	assert.Equal(t, slog.LevelInfo, level)
-}
 
 func Test_newLogger(t *testing.T) {
 	var buf bytes.Buffer
-	logger := newLogger(&buf, "trace")
-	logger.Log(t.Context(), logctx.LevelTrace, "very detailed", slog.String("file", "a.pdf"))
+	logger := newLogger(&buf, slog.LevelDebug)
+	at := time.Date(2026, 12, 1, 9, 30, 15, 0, time.UTC)
 
-	assert.Contains(t, buf.String(), "level=TRACE")
-	assert.Contains(t, buf.String(), `msg="very detailed" file=a.pdf`)
+	logger.Debug("detailed", slog.String("file", "a.pdf"), slog.Time("due", at), slog.Group("g", slog.Time(slog.TimeKey, at)))
+
+	assert.Regexp(t, `^time=\d\d:\d\d:\d\d level=DEBUG msg=detailed file=a.pdf due=2026-12-01T09:30:15.000Z g.time=2026-12-01T09:30:15.000Z\n$`, buf.String(),
+		"only the record's time is shortened to the time of day")
 
 	buf.Reset()
-	logger = newLogger(&buf, "verbose")
-	logger.Debug("hidden")
-	assert.Contains(t, buf.String(), "level=WARN")
-	assert.NotContains(t, buf.String(), "hidden")
+	newLogger(&buf, slog.LevelInfo).Debug("hidden")
+	assert.Empty(t, buf.String())
 }

@@ -27,7 +27,7 @@ flowchart LR
 | `internal/docintel`     | REST client for the `prebuilt-invoice` model ([ADR 0001](adr/0001-raw-rest-client-for-document-intelligence.md)); result types and field accessors. |
 | `internal/belegmanager` | `Store` (open, validate, backup, pruning, re-import lookup) and `Tx` (Beleg, asset, categories, links; file compensation); test helpers in `bmtest`. |
 | `internal/importer`     | Worker pool over an `Analyzer` (the Azure boundary) and the `Store`; invoice → `BelegData` mapping; CSV import log. |
-| `internal/logctx`       | Carries the `*slog.Logger` in the `context.Context`; defines the `TRACE` level.                   |
+| `internal/logctx`       | Carries the `*slog.Logger` in the `context.Context`.                                              |
 
 - `docintel` and `belegmanager` do not know each other; `importer` connects them and is tested with
   a fake `Analyzer` against a real `Store` on a copy of the fixture database.

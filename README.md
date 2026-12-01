@@ -112,13 +112,13 @@ directory on Linux and `~/Documents` on macOS; `--help` shows the resolved paths
 | `--concurrency`                     | `CONCURRENCY`                  | `2`                                             | Maximum number of documents analyzed concurrently                      |
 | `--di-timeout`                      | `DI_TIMEOUT`                   | `5m`                                            | Maximum duration for analyzing one document, e.g. `90s`, `10m`         |
 | `--keep-backups`                    | `KEEP_BACKUPS`                 | `0`                                             | Number of database backups to keep, older ones are deleted (`0` keeps all) |
-| `--log-level` (`-l`)                | `LOG_LEVEL`                    | `info`                                          | `trace`, `debug`, `info`, `warn`, `error` (`fatal`, `panic` act as `error`) |
+| `--log-level` (`-l`)                | `LOG_LEVEL`                    | `info`                                          | `debug`, `info`, `warn` or `error` (case-insensitive)                  |
 | `--version` (`-v`), `--help` (`-h`) |                                |                                                 | Print the version, or the help                                         |
 
 - **Precedence:** flag > environment variable > default. An empty variable counts as not set.
   Generic names such as `LOG_LEVEL` take effect even if they were set for other tools.
-- **Invalid values:** an invalid number, duration or endpoint URL (e.g. `CONCURRENCY=many`) is an error; an
-  unknown log level falls back to `info` with a warning.
+- **Invalid values:** an invalid number, duration, endpoint URL or log level (e.g.
+  `CONCURRENCY=many`) is an error.
 - **`.env` file:** settings in a `.env` file in the **current working directory** are loaded on
   every run; variables already set in the environment win. There is no other config file (the former
   `--config` option is gone; move its settings into `.env`).

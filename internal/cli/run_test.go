@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,7 +15,7 @@ func Test_runImport_noFilesToImport(t *testing.T) {
 	var out bytes.Buffer
 	cmd := NewRootCommand(BuildInfo{})
 	cmd.SetOut(&out)
-	cfg := Config{FilesToImportGlob: filepath.Join(t.TempDir(), "*.pdf"), LogLevel: "info"}
+	cfg := Config{FilesToImportGlob: filepath.Join(t.TempDir(), "*.pdf"), LogLevel: slog.LevelInfo}
 
 	require.NoError(t, runImport(t.Context(), cmd, cfg))
 	assert.Contains(t, out.String(), `msg="No files to import found"`)

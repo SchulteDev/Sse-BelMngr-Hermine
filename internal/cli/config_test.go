@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -62,7 +63,7 @@ func TestConfig_precedence(t *testing.T) {
 		assert.Equal(t, defaultConcurrency, cfg.Concurrency)
 		assert.Equal(t, defaultDITimeout, cfg.DITimeout)
 		assert.Equal(t, 0, cfg.KeepBackups, "all backups are kept by default")
-		assert.Equal(t, "info", cfg.LogLevel)
+		assert.Equal(t, slog.LevelInfo, cfg.LogLevel)
 		documentsDir, docErr := userDocumentsDir()
 		require.NoError(t, docErr)
 		assert.Equal(t, filepath.Join(documentsDir, "BelegManager-Import", "**", "*.{jpg,JPG,jpeg,JPEG,pdf,PDF,png,PNG,tif,TIF,tiff,TIFF}"), cfg.FilesToImportGlob)
@@ -89,7 +90,7 @@ func TestConfig_precedence(t *testing.T) {
 			DIEndpoint:          "https://env.example",
 			Concurrency:         5,
 			DITimeout:           2 * time.Minute,
-			LogLevel:            "debug",
+			LogLevel:            slog.LevelDebug,
 		}, cfg)
 	})
 
@@ -99,12 +100,12 @@ func TestConfig_precedence(t *testing.T) {
 		t.Setenv("KEEP_BACKUPS", "4")
 
 		cfg, err := executeForConfig(t, append(requiredArgs(dataDir),
-			"--di-key", "key-from-flag", "--concurrency", "6", "-l", "trace")...)
+			"--di-key", "key-from-flag", "--concurrency", "6", "-l", "WARN")...)
 
 		require.NoError(t, err)
 		assert.Equal(t, "key-from-flag", cfg.DIKey)
 		assert.Equal(t, 6, cfg.Concurrency)
-		assert.Equal(t, "trace", cfg.LogLevel)
+		assert.Equal(t, slog.LevelWarn, cfg.LogLevel)
 		assert.Equal(t, 4, cfg.KeepBackups, "not given as flag, from the environment")
 	})
 
@@ -143,11 +144,21 @@ func TestConfig_invalidEnvironmentValues(t *testing.T) {
 	dataDir := isolateEnvironment(t)
 	t.Setenv("CONCURRENCY", "many")
 	t.Setenv("DI_TIMEOUT", "soon")
+	t.Setenv("LOG_LEVEL", "trace")
 
 	_, err := executeForConfig(t, requiredArgs(dataDir)...)
 
 	require.ErrorContains(t, err, `environment variable CONCURRENCY: invalid argument "many" for "--concurrency"`)
 	require.ErrorContains(t, err, `environment variable DI_TIMEOUT: invalid argument "soon" for "--di-timeout"`)
+	require.ErrorContains(t, err, `environment variable LOG_LEVEL: invalid argument "trace" for "-l, --log-level"`)
+}
+
+func TestConfig_invalidLogLevelFlag(t *testing.T) {
+	dataDir := isolateEnvironment(t)
+
+	_, err := executeForConfig(t, append(requiredArgs(dataDir), "--log-level", "fatal")...)
+
+	require.ErrorContains(t, err, `invalid argument "fatal" for "-l, --log-level" flag`)
 }
 
 func TestConfig_unrelatedEnvironmentVariablesAreIgnored(t *testing.T) {

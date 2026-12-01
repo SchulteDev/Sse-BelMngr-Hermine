@@ -150,7 +150,7 @@ func (c *Client) enqueueAnalysis(ctx context.Context, filePath string) (*url.URL
 		return newUploadRequest(ctx, diURL, filePath)
 	}
 
-	logctx.From(ctx).Log(ctx, logctx.LevelTrace, "Submitting file for analysis")
+	logctx.From(ctx).DebugContext(ctx, "Submitting file for analysis")
 	resp, err := c.doWithRetry(ctx, newRequest)
 	if err != nil {
 		return nil, err
@@ -247,7 +247,7 @@ func evaluatePollResponse(ctx context.Context, resp *response) (*analysisStatus,
 	case status.isStatusFailedOrCanceled():
 		return nil, false, fmt.Errorf("%w: status %s, %s", ErrAnalysisFailed, status.Status, status.Error)
 	case status.isStatusInProgress():
-		logger.Log(ctx, logctx.LevelTrace, "Analysis running")
+		logger.DebugContext(ctx, "Analysis running")
 	default:
 		logger.WarnContext(ctx, "Unexpected analysis status, trying again", slog.String("status", status.Status))
 	}

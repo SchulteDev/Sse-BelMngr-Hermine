@@ -89,7 +89,7 @@ func (im *Importer) processFile(ctx context.Context, rawFilePath string) []Resul
 	filePath := filepath.Clean(rawFilePath)
 	fileLogger := logctx.From(ctx).With(slog.String("file", filePath))
 	ctx = logctx.With(ctx, fileLogger)
-	fileLogger.Log(ctx, logctx.LevelTrace, "Processing file")
+	fileLogger.DebugContext(ctx, "Processing file")
 
 	importedBeleg, unassigned, findErr := im.findImported(ctx, filePath)
 	if findErr != nil {

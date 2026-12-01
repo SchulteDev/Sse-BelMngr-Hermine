@@ -131,7 +131,7 @@ func checkSupportedDBVersion(ctx context.Context, db *sqlx.DB) error {
 	if queryErr := db.QueryRowContext(ctx, dbVersionQuery).Scan(&v); queryErr != nil {
 		return fmt.Errorf("failed to read BelegManager database version: %w", queryErr)
 	}
-	logctx.From(ctx).Log(ctx, logctx.LevelTrace, "Read BelegManager database schema version", slog.Int("version", v))
+	logctx.From(ctx).DebugContext(ctx, "Read BelegManager database schema version", slog.Int("version", v))
 
 	if v != supportedDBVersion {
 		return fmt.Errorf("%w: %d, supported: %d", ErrUnsupportedDBVersion, v, supportedDBVersion)

@@ -558,7 +558,7 @@ func Test_evaluatePollResponse_logsUnexpectedStatus(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.status, func(t *testing.T) {
 			var logs bytes.Buffer
-			ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: logctx.LevelTrace})))
+			ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 
 			status, done, err := evaluatePollResponse(ctx, &response{statusCode: http.StatusOK, body: []byte(`{"status":"` + tt.status + `"}`)})
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -22,7 +23,6 @@ const (
 	defaultConcurrency = 2
 	defaultDITimeout   = 5 * time.Minute
 	defaultKeepBackups = 0
-	defaultLogLevel    = "info"
 )
 
 // Flag names; upper-cased with "-" replaced by "_", they are also the names of the environment variables.
@@ -53,8 +53,8 @@ type Config struct {
 	Concurrency int
 	// DITimeout is the maximum duration for analyzing one document.
 	DITimeout time.Duration
-	// LogLevel is one of trace, debug, info, warn, error, fatal, panic.
-	LogLevel string
+	// LogLevel is the minimum level of the logs.
+	LogLevel slog.Level
 }
 
 // registerFlags defines the options on flags, bound to the fields of cfg, and returns their names.
@@ -80,8 +80,7 @@ func registerFlags(flags *pflag.FlagSet, cfg *Config, documentsDir string) []str
 		"Maximum number of documents analyzed concurrently")
 	flags.DurationVar(&cfg.DITimeout, flagDITimeout, defaultDITimeout,
 		"Maximum duration for analyzing one document with Azure AI Document Intelligence")
-	flags.StringVarP(&cfg.LogLevel, flagLogLevel, "l", defaultLogLevel,
-		"Log level (trace, debug, info, warn, error, fatal, panic)")
+	flags.TextVarP(&cfg.LogLevel, flagLogLevel, "l", slog.LevelInfo, "Log `level`: debug, info, warn or error")
 
 	// Cobra adds --help and --version only when the command runs, so they are not among the names.
 	var names []string

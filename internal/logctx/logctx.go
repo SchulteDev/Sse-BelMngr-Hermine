@@ -7,9 +7,6 @@ import (
 	"log/slog"
 )
 
-// LevelTrace is the level for very detailed logs, below slog.LevelDebug.
-const LevelTrace = slog.LevelDebug - 4
-
 type loggerKey struct{}
 
 // With returns a copy of ctx that carries logger.

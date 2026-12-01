@@ -17,10 +17,10 @@ func TestFrom_withoutLoggerDiscards(t *testing.T) {
 
 func TestWith_roundTrip(t *testing.T) {
 	var buf bytes.Buffer
-	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: LevelTrace}))
+	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	ctx := With(t.Context(), logger.With(slog.String("file", "a.pdf")))
-	From(ctx).Log(ctx, LevelTrace, "hello")
+	From(ctx).DebugContext(ctx, "hello")
 
 	assert.Contains(t, buf.String(), "msg=hello")
 	assert.Contains(t, buf.String(), "file=a.pdf")
