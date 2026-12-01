@@ -4,10 +4,12 @@ version: "2"
 linters:
   default: all
   disable:
+    - cyclop # complexity: gocognit only, as Sonar go:S3776
     - err113
     - exhaustruct
     - exhaustruct_v5
     - embeddedstructfieldcheck
+    - gocyclo # complexity: gocognit only, as Sonar go:S3776
     - gomodguard
     - lll
     - mnd
@@ -24,13 +26,8 @@ linters:
     - wsl_v5
   settings:
     # Complexity limits: refactor a function that exceeds one instead of raising the limit.
-    cyclop:
-      max-complexity: 15
-      package-average: 0 # off: the per-function limit is what matters
     gocognit:
       min-complexity: 15 # Sonar go:S3776
-    gocyclo:
-      min-complexity: 15
     nestif:
       min-complexity: 4
     # Sonar go:S4144 and the duplication condition of the quality gate (tests are excluded below, as in Sonar).
