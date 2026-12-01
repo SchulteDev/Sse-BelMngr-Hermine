@@ -20,6 +20,8 @@ concurrency:
 env:
   # renovate: datasource=github-releases depName=golangci/golangci-lint
   GOLANGCI_LINT_VERSION: v2.15.0
+  # renovate: datasource=go depName=github.com/go-gremlins/gremlins
+  GREMLINS_VERSION: v0.7.0
 
 jobs:
   lint:
@@ -41,6 +43,20 @@ jobs:
           # Build golangci-lint with the Go from go.mod: prebuilt release binaries may be
           # compiled with an older Go and then refuse to lint a newer module.
           install-mode: goinstall
+      - name: golangci-lint (GOOS=windows)
+        env:
+          GOOS: windows
+        run: '"$(go env GOPATH)/bin/golangci-lint" run ./...'
+      - name: go mod tidy
+        run: make tidy-check
+      - name: go fix
+        run: make fix-check
+      - name: Dead code
+        run: make deadcode
+      - name: Workflow contract
+        run: scripts/check-workflow-contract.sh
+      - name: No personal paths
+        run: scripts/check-personal-paths.sh
 
   unit-tests:
     name: test (${{ matrix.os }})
@@ -75,9 +91,15 @@ jobs:
           if [ "$RACE" = "true" ]; then
             args+=(-race)
           fi
-          go test "${args[@]}" -json -coverprofile=coverage.out -covermode=atomic ./... 2>&1 \
+          go test "${args[@]}" -shuffle=on -json -coverprofile=coverage.out -covermode=atomic ./... 2>&1 \
             | go tool go-junit-report \
                 -set-exit-code -parser gojson -iocopy -out report.xml
+      - name: Coverage gate
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        run: make cover
+      - name: Fuzz smoke test
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        run: make fuzz FUZZTIME=10s
       - name: Test summary
         if: ${{ !cancelled() }}
         uses: test-summary/action@37b508cfee6d4d080eedd00b5bb240a6a784a6a5 # v2.6
@@ -114,6 +136,24 @@ jobs:
         run: |
           echo "unit-tests: ${RESULT}"
           [ "$RESULT" = "success" ]
+
+  # Mutation testing (thresholds in .gremlins.yaml). Not part of the "test" gate.
+  mutation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install gremlins
+        run: go install "github.com/go-gremlins/gremlins/cmd/gremlins@${GREMLINS_VERSION}"
+      - name: Mutation testing
+        run: make mutation
 
   sonar:
     needs: unit-tests
