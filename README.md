@@ -1,9 +1,8 @@
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-pink.svg)](https://conventionalcommits.org)
 [![Conventional Changelog](https://img.shields.io/badge/%20%20%F0%9F%93%A6%F0%9F%9A%80-conventional--changelog-e10079.svg?style=flat)](https://github.com/conventional-changelog/conventional-changelog)
 [![Renovate enabled](https://img.shields.io/badge/renovate-enabled-brightgreen.svg)](https://renovatebot.com/)
-[![Build](https://github.com/SchulteDev/Sse-BelMngr-Hermine/actions/workflows/build.yml/badge.svg)](https://github.com/SchulteDev/Sse-BelMngr-Hermine/actions/workflows/build.yml)
-[![Test](https://github.com/SchulteDev/Sse-BelMngr-Hermine/actions/workflows/test.yml/badge.svg)](https://github.com/SchulteDev/Sse-BelMngr-Hermine/actions/workflows/test.yml)
-[![Lint](https://github.com/SchulteDev/Sse-BelMngr-Hermine/actions/workflows/lint.yml/badge.svg)](https://github.com/SchulteDev/Sse-BelMngr-Hermine/actions/workflows/lint.yml)
+[![CI](https://github.com/SchulteDev/Sse-BelMngr-Hermine/actions/workflows/ci.yml/badge.svg)](https://github.com/SchulteDev/Sse-BelMngr-Hermine/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/SchulteDev/Sse-BelMngr-Hermine)](https://github.com/SchulteDev/Sse-BelMngr-Hermine/releases/latest)
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=SchulteDev_Sse-BelMngr-Hermine&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=SchulteDev_Sse-BelMngr-Hermine)
 [![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=SchulteDev_Sse-BelMngr-Hermine&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=SchulteDev_Sse-BelMngr-Hermine)
 

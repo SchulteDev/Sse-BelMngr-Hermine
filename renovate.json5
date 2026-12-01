@@ -2,28 +2,58 @@
 {
   $schema: 'https://docs.renovatebot.com/renovate-schema.json',
   extends: [
-    'config:recommended',
-    ':disableDependencyDashboard'
+    // best-practices = recommended + pinning/updating GitHub Action digests (and more)
+    'config:best-practices',
+    ':disableDependencyDashboard',
   ],
   automerge: true,
   packageRules: [
     {
-      matchManagers: 'gomod',
-      matchDepNames: 'go',
-      matchDepTypes: 'golang',
-      rangeStrategy: 'bump'
+      matchManagers: [
+        'gomod',
+      ],
+      matchDepNames: [
+        'go',
+      ],
+      matchDepTypes: [
+        'golang',
+      ],
+      rangeStrategy: 'bump',
     },
     {
-      matchManagers: 'gomod',
-      matchDepTypes: 'indirect',
+      matchManagers: [
+        'gomod',
+      ],
+      matchDepTypes: [
+        'indirect',
+      ],
       enabled: false,
       patch: {
-        enabled: true
-      }
-    }
+        enabled: true,
+      },
+    },
+    {
+      description: 'Group all GitHub Actions updates (versions and digests) into one PR',
+      matchManagers: [
+        'github-actions',
+      ],
+      groupName: 'GitHub Actions',
+    },
+  ],
+  customManagers: [
+    {
+      description: 'Tool versions pinned in workflows via "# renovate:" comments',
+      customType: 'regex',
+      managerFilePatterns: [
+        '/^\\.github/workflows/[^/]+\\.ya?ml$/',
+      ],
+      matchStrings: [
+        '# renovate: datasource=(?<datasource>[a-z-]+?) depName=(?<depName>\\S+?)\\s+[A-Z0-9_]+:\\s*["\']?(?<currentValue>[^\\s"\']+)',
+      ],
+    },
   ],
   postUpdateOptions: [
     'gomodTidy',
-    'gomodUpdateImportPaths'
-  ]
+    'gomodUpdateImportPaths',
+  ],
 }
