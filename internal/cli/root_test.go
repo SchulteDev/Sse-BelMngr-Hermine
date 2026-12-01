@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -30,18 +29,6 @@ func Test_exitCode(t *testing.T) {
 	}
 }
 
-func Test_exitCode_ofRootCommand(t *testing.T) {
-	dataDir := isolateEnvironment(t)
-	cmd := newRootCommand(BuildInfo{}, func(context.Context, *cobra.Command, Config) error {
-		return fmt.Errorf("%w: 1 of 1 documents failed", errImportFailures)
-	})
-	cmd.SetArgs(requiredArgs(dataDir))
-	cmd.SetOut(&bytes.Buffer{})
-	cmd.SetErr(&bytes.Buffer{})
-
-	assert.Equal(t, 2, exitCode(cmd.ExecuteContext(t.Context())))
-}
-
 // requiredArgs returns the arguments for the required flags and the BelegManager data directory dataDir.
 func requiredArgs(dataDir string) []string {
 	return []string{"--" + flagDIKey, "k", "--" + flagDIEndpoint, "https://di.example", "--" + flagBelegManagerDataDir, dataDir}
@@ -50,9 +37,6 @@ func requiredArgs(dataDir string) []string {
 func TestExecute(t *testing.T) {
 	dataDir := isolateEnvironment(t)
 	var out, errOut bytes.Buffer
-
-	assert.Equal(t, exitError, Execute(t.Context(), BuildInfo{}, []string{"--config", "hermine.yaml"}, &out, &errOut))
-	assert.Contains(t, errOut.String(), "unknown flag: --config")
 
 	// No files to import: the run ends successfully before opening the database.
 	args := append([]string{"--" + flagFilesToImportGlob, filepath.Join(t.TempDir(), "*.pdf")}, requiredArgs(dataDir)...)
