@@ -90,7 +90,7 @@ func WriteFile(t *testing.T, dir, name, content string) string {
 	t.Helper()
 
 	path := filepath.Join(dir, name)
-	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600)) //nolint:gosec // G703: tests write into their own temporary directories
 
 	return path
 }

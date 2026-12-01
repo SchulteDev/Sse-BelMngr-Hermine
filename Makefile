@@ -43,7 +43,7 @@ FUZZTIME ?= 10s
 
 .PHONY: help check quick fmt lint test cover mutation vuln tidy-check fix-check deadcode cross fuzz \
 	secrets policy-check shellcheck hooks tools tool-golangci-lint tool-govulncheck tool-gremlins \
-	tool-gopls tool-gitleaks clean
+	tool-gopls tool-gitleaks
 
 help: ## List the targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
@@ -131,6 +131,3 @@ tool-gopls:
 	$(GO) install golang.org/x/tools/gopls@$(GOPLS_VERSION)
 tool-gitleaks:
 	$(GO) install github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION)
-
-clean: ## Remove generated reports and binaries
-	rm -rf $(COVERPROFILE) report.xml bin/ dist/
