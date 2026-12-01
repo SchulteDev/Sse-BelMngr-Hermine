@@ -38,8 +38,11 @@ func (s *fakeStore) Begin(context.Context) (Tx, error) { //nolint:ireturn // imp
 		return nil, s.beginErr
 	}
 	active := s.activeTxs.Add(1)
-	if active > s.maxActive.Load() {
-		s.maxActive.Store(active)
+	for {
+		observedMax := s.maxActive.Load()
+		if active <= observedMax || s.maxActive.CompareAndSwap(observedMax, active) {
+			break
+		}
 	}
 
 	return &fakeTx{store: s}, nil

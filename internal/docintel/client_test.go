@@ -2,6 +2,7 @@ package docintel
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -217,8 +218,8 @@ func TestClient_nonRetryableStatus(t *testing.T) {
 
 			result, err := analyzeTestInvoice(t, client)
 
-			var httpErr *HTTPError
-			require.ErrorAs(t, err, &httpErr)
+			httpErr, isHTTPErr := errors.AsType[*HTTPError](err)
+			require.True(t, isHTTPErr, "error %v must be an *HTTPError", err)
 			assert.Equal(t, status, httpErr.StatusCode)
 			assert.Nil(t, result)
 			_, pollRequests := fake.requestCounts()
@@ -233,8 +234,8 @@ func TestClient_analyzeRequestUnauthorized(t *testing.T) {
 
 	_, err := analyzeTestInvoice(t, client)
 
-	var httpErr *HTTPError
-	require.ErrorAs(t, err, &httpErr)
+	httpErr, isHTTPErr := errors.AsType[*HTTPError](err)
+	require.True(t, isHTTPErr, "error %v must be an *HTTPError", err)
 	assert.Equal(t, http.StatusUnauthorized, httpErr.StatusCode)
 	analyzeRequests, pollRequests := fake.requestCounts()
 	assert.Equal(t, 1, analyzeRequests)

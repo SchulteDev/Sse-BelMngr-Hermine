@@ -76,7 +76,7 @@ func TestDocument_InvoiceTotal(t *testing.T) {
 			documentFields: map[string]Field{
 				FieldInvoiceTotal: {ValueCurrency: &Currency{Amount: 123.45}},
 			},
-			expectedGross: func() *float64 { return new(123.45) }(),
+			expectedGross: new(123.45),
 		},
 		{
 			name:           "Missing InvoiceTotal field",
@@ -88,7 +88,7 @@ func TestDocument_InvoiceTotal(t *testing.T) {
 			documentFields: map[string]Field{
 				FieldInvoiceTotal: {ValueCurrency: &Currency{Amount: 0.0}},
 			},
-			expectedGross: func() *float64 { return new(0.0) }(),
+			expectedGross: new(0.0),
 		},
 		{
 			name: "InvoiceTotal present with nil ValueCurrency",
@@ -118,7 +118,7 @@ func TestDocument_InvoiceTotalConfidence(t *testing.T) {
 			documentFields: map[string]Field{
 				FieldInvoiceTotal: {Confidence: 0.85},
 			},
-			expectedOutput: func() *float64 { return new(0.85) }(),
+			expectedOutput: new(0.85),
 		},
 		{
 			name:           "Field missing",
@@ -130,14 +130,14 @@ func TestDocument_InvoiceTotalConfidence(t *testing.T) {
 			documentFields: map[string]Field{
 				FieldInvoiceTotal: {Confidence: 0.0},
 			},
-			expectedOutput: func() *float64 { return new(0.0) }(),
+			expectedOutput: new(0.0),
 		},
 		{
 			name: "Confidence not set in field",
 			documentFields: map[string]Field{
 				FieldInvoiceTotal: {},
 			},
-			expectedOutput: func() *float64 { return new(0.0) }(),
+			expectedOutput: new(0.0),
 		},
 	}
 
@@ -168,7 +168,7 @@ func TestDocument_VATRate(t *testing.T) {
 					},
 				},
 			},
-			expectedVat: func() *float64 { return new(10.0) }(),
+			expectedVat: new(10.0),
 		},
 		{
 			name: "Invalid VAT field format",

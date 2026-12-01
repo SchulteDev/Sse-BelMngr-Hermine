@@ -11,61 +11,39 @@ import (
 )
 
 func Test_copyFileIntoRoot_copyOneFile(t *testing.T) {
-	fileToCopy, createErr := os.CreateTemp(t.TempDir(), "testfile1.txt")
-	require.NoError(t, createErr)
-	t.Cleanup(func() {
-		removeErr := os.Remove(fileToCopy.Name())
-		assert.NoError(t, removeErr)
-	})
-
-	fileToCopyCloseErr := fileToCopy.Close()
-	require.NoError(t, fileToCopyCloseErr)
-
+	fileToCopy := filepath.Join(t.TempDir(), "testfile1.txt")
+	require.NoError(t, os.WriteFile(fileToCopy, []byte("content"), 0o640))
 	targetDirectory := t.TempDir()
-	createdFile, createCopyErr := copyFileIntoRoot(t.Context(), fileToCopy.Name(), openRoot(t, targetDirectory), time.Now())
-	require.NoError(t, createCopyErr)
-	require.NotNil(t, createdFile)
 
+	copiedFileName, copyErr := copyFileIntoRoot(t.Context(), fileToCopy, openRoot(t, targetDirectory), time.Now())
+
+	require.NoError(t, copyErr)
+	assert.Equal(t, "testfile1.txt", copiedFileName)
 	dirEntries, readDirErr := os.ReadDir(targetDirectory)
 	require.NoError(t, readDirErr)
 	require.Len(t, dirEntries, 1)
-	assert.Equal(t, filepath.Base(fileToCopy.Name()), dirEntries[0].Name())
+	copiedContent, readErr := os.ReadFile(filepath.Join(targetDirectory, copiedFileName))
+	require.NoError(t, readErr)
+	assert.Equal(t, "content", string(copiedContent))
 }
 
 func Test_copyFileIntoRoot_targetAlreadyPresent(t *testing.T) {
-	fileToCopy, createErr := os.CreateTemp(t.TempDir(), "testfile2.txt")
-	require.NoError(t, createErr)
-	fileToCopyName := fileToCopy.Name()
-	fileToCopyBaseName := filepath.Base(fileToCopyName)
-	t.Cleanup(func() {
-		removeErr := os.Remove(fileToCopyName)
-		assert.NoError(t, removeErr)
-	})
-
-	fileToCopyCloseErr := fileToCopy.Close()
-	require.NoError(t, fileToCopyCloseErr)
-
+	fileToCopy := filepath.Join(t.TempDir(), "testfile2.txt")
+	require.NoError(t, os.WriteFile(fileToCopy, []byte("new content"), 0o600))
 	targetDirectory := t.TempDir()
-	emptyFilePath := filepath.Join(targetDirectory, fileToCopyBaseName)
-	emptyFile, createEmptyFileErr := os.Create(emptyFilePath)
-	require.NoError(t, createEmptyFileErr)
-	require.Equal(t, emptyFilePath, emptyFile.Name())
-	t.Cleanup(func() {
-		removeErr := os.Remove(emptyFile.Name())
-		assert.NoError(t, removeErr)
-	})
+	require.NoError(t, os.WriteFile(filepath.Join(targetDirectory, "testfile2.txt"), nil, 0o600))
 
-	emptyFileCloseErr := emptyFile.Close()
-	require.NoError(t, emptyFileCloseErr)
+	copiedFileName, copyErr := copyFileIntoRoot(t.Context(), fileToCopy, openRoot(t, targetDirectory),
+		time.Date(2026, 12, 1, 9, 30, 15, 0, time.UTC))
 
-	createdFile, createCopyErr := copyFileIntoRoot(t.Context(), fileToCopyName, openRoot(t, targetDirectory), time.Now())
-	require.NoError(t, createCopyErr)
-	require.NotNil(t, createdFile)
-
-	dirEntries, readDirErr := os.ReadDir(targetDirectory)
-	require.NoError(t, readDirErr)
-	require.Len(t, dirEntries, 2)
-	assert.Equal(t, fileToCopyBaseName, dirEntries[0].Name())
+	require.NoError(t, copyErr)
+	assert.Equal(t, "testfile2_20261201093015.txt", copiedFileName)
+	existingContent, readErr := os.ReadFile(filepath.Join(targetDirectory, "testfile2.txt"))
+	require.NoError(t, readErr)
+	assert.Empty(t, existingContent, "the existing file must not be overwritten")
+	copiedContent, readErr := os.ReadFile(filepath.Join(targetDirectory, copiedFileName))
+	require.NoError(t, readErr)
+	assert.Equal(t, "new content", string(copiedContent))
 }
 
 func Test_copyFileIntoRoot_missingSource(t *testing.T) {
