@@ -22,16 +22,31 @@ const testFile = "a.pdf"
 
 // fakeStore records the calls of the transactions it begins.
 type fakeStore struct {
+	// imported are the Belege FindImportedBeleg returns per file path.
+	imported    map[string]*belegmanager.Beleg
+	findErr     error
 	beginErr    error
 	linkErr     error
 	commitErr   error
 	createDelay time.Duration
 
 	mu        sync.Mutex
+	findCalls []string
 	calls     []string
 	nextID    uint32
 	activeTxs atomic.Int32
 	maxActive atomic.Int32
+}
+
+func (s *fakeStore) FindImportedBeleg(_ context.Context, filePath string) (*belegmanager.Beleg, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.findCalls = append(s.findCalls, filePath)
+	if s.findErr != nil {
+		return nil, s.findErr
+	}
+
+	return s.imported[filePath], nil
 }
 
 func (s *fakeStore) Begin(context.Context) (Tx, error) { //nolint:ireturn // implements the Store seam
@@ -54,6 +69,12 @@ func (s *fakeStore) record(call string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, call)
+}
+
+func (s *fakeStore) recordedFindCalls() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.findCalls...)
 }
 
 func (s *fakeStore) recordedCalls() []string {
@@ -128,6 +149,14 @@ func staticAnalyzer(result *docintel.AnalyzeResult) analyzerFunc {
 	return func(context.Context, string) (*docintel.AnalyzeResult, error) { return result, nil }
 }
 
+// countingAnalyzer returns result for every file and counts the calls.
+func countingAnalyzer(result *docintel.AnalyzeResult, calls *atomic.Int32) analyzerFunc {
+	return func(context.Context, string) (*docintel.AnalyzeResult, error) {
+		calls.Add(1)
+		return result, nil
+	}
+}
+
 func TestImporter_Run_commitsOneTransactionPerDocument(t *testing.T) {
 	store := &fakeStore{}
 
@@ -135,7 +164,9 @@ func TestImporter_Run_commitsOneTransactionPerDocument(t *testing.T) {
 
 	require.Len(t, results, 1)
 	require.NoError(t, results[0].Err)
+	assert.False(t, results[0].Skipped)
 	assert.Equal(t, testFile, results[0].File, "the path is cleaned")
+	assert.Equal(t, []string{testFile}, store.recordedFindCalls(), "the file is looked up before the analysis")
 	assert.EqualValues(t, 1, results[0].Beleg.ID)
 	assert.Equal(t, []string{
 		"Begin",
@@ -270,4 +301,58 @@ func countCallsWithPrefix(calls []string, prefix string) int {
 	}
 
 	return count
+}
+
+func TestImporter_Run_skipsAlreadyImportedFile(t *testing.T) {
+	importedBeleg := &belegmanager.Beleg{ID: 42, Name: "imported before"}
+	store := &fakeStore{imported: map[string]*belegmanager.Beleg{testFile: importedBeleg}}
+	var analyzeCalls atomic.Int32
+
+	results := New(countingAnalyzer(invoiceResult(docintel.DocTypeInvoice), &analyzeCalls), store, 1).Run(t.Context(), []string{testFile})
+
+	require.Equal(t, []Result{{File: testFile, Beleg: importedBeleg, Skipped: true}}, results)
+	assert.Zero(t, analyzeCalls.Load(), "an already imported file must not be analyzed again")
+	assert.Empty(t, store.recordedCalls(), "no transaction for an already imported file")
+}
+
+func TestImporter_Run_lookupFailureFailsFile(t *testing.T) {
+	findErr := errors.New("disk I/O error")
+	store := &fakeStore{findErr: findErr}
+	var analyzeCalls atomic.Int32
+
+	results := New(countingAnalyzer(invoiceResult(docintel.DocTypeInvoice), &analyzeCalls), store, 1).Run(t.Context(), []string{testFile})
+
+	require.Len(t, results, 1)
+	require.ErrorIs(t, results[0].Err, findErr)
+	assert.False(t, results[0].Skipped)
+	assert.Nil(t, results[0].Beleg)
+	assert.Zero(t, analyzeCalls.Load(), "a file must not be analyzed if the lookup failed")
+	assert.Empty(t, store.recordedCalls())
+}
+
+func TestImporter_Run_lookupWaitsForTheDatabase(t *testing.T) {
+	store := &fakeStore{}
+	im := New(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), store, 1)
+	im.writeSem <- struct{}{} // another file holds the database
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	results := im.Run(ctx, []string{testFile})
+
+	require.Len(t, results, 1)
+	require.ErrorIs(t, results[0].Err, context.Canceled)
+	assert.Empty(t, store.recordedFindCalls(), "the lookup must wait for the database")
+}
+
+func TestImporter_Run_notImportedFileIsAnalyzed(t *testing.T) {
+	store := &fakeStore{imported: map[string]*belegmanager.Beleg{"other.pdf": {}}}
+	var analyzeCalls atomic.Int32
+
+	results := New(countingAnalyzer(invoiceResult(docintel.DocTypeInvoice), &analyzeCalls), store, 1).Run(t.Context(), []string{testFile})
+
+	require.Len(t, results, 1)
+	require.NoError(t, results[0].Err)
+	assert.False(t, results[0].Skipped)
+	assert.EqualValues(t, 1, analyzeCalls.Load())
+	assert.Equal(t, 1, countCalls(store.recordedCalls(), "Commit"))
 }

@@ -69,8 +69,8 @@ sequenceDiagram
 - **Safe by default**: the database schema is checked before anything is written, a consistent
   backup is taken before every run, and every document is imported in its own transaction that is
   rolled back completely on failure (including the copied file).
-- **Re-import aware**: a file that was already imported (same content) updates its Beleg instead of
-  creating a duplicate.
+- **Re-import aware**: a file that was already imported unchanged (same name and content) is
+  skipped without calling Azure, so it costs nothing and manual edits in BelegManager are kept.
 - **Robust Azure access**: bounded concurrency, retries with backoff honoring `Retry-After`, and a
   per-document timeout.
 - **Flexible configuration** via flags, environment variables, a `.env` file or a config file.
@@ -194,7 +194,7 @@ Example output:
 ```text
 time=09:55:20 level=INFO msg="Backed up BelegManager database" backup_file=/home/max/Dokumente/BelegManager-Daten/BelegManager-schultedevbackup-20261201095520.db4
 time=09:55:23 level=INFO msg="New Beleg created" file=/home/max/Dokumente/Rechnungen/cafe1.pdf document=1 beleg_id=123 beleg_name="Caffè from Bar Centrale to Max Mustermann"
-time=09:55:24 level=INFO msg="Beleg updated" file=/home/max/Dokumente/Rechnungen/cafe2.pdf document=1 beleg_id=77 beleg_name="Caffè from Bar Centrale to Max Mustermann"
+time=09:55:24 level=INFO msg="File already imported, skipped" file=/home/max/Dokumente/Rechnungen/cafe2.pdf beleg_id=77 beleg_name="Caffè from Bar Centrale to Max Mustermann"
 time=09:55:24 level=INFO msg="Wrote CSV import log" csv_log_file=/home/max/Dokumente/BelegManager-Daten/_import-log-20261201095524.csv
 ```
 
@@ -283,16 +283,18 @@ flag > environment variable (including `.env`) > config file > default.
 4. **Back up the database** with `VACUUM INTO` to
    `BelegManager-schultedevbackup-<yyyyMMddHHmmss>.db4` next to it. With `--keep-backups N` (N > 0)
    only the N newest backups are kept afterwards.
-5. **Analyze** the files with the `prebuilt-invoice` model, at most `--concurrency` at a time.
+5. **Skip already imported files**: a file already imported unchanged (see [Re-Imports](#re-imports))
+   is neither analyzed nor written again.
+6. **Analyze** the other files with the `prebuilt-invoice` model, at most `--concurrency` at a time.
    Retryable failures (network errors, HTTP 408, 429, 5xx) are retried with exponential backoff and
    jitter, honoring `Retry-After`, until `--di-timeout` for that document is reached.
-6. **Import** each analyzed invoice in its own database transaction, one at a time (SQLite has a
+7. **Import** each analyzed invoice in its own database transaction, one at a time (SQLite has a
    single writer). If anything fails, the transaction is rolled back and a file already copied into
    the data directory is removed again.
-7. **Write the CSV import log** `_import-log-<yyyyMMddHHmmss>.csv` into the data directory.
+8. **Write the CSV import log** `_import-log-<yyyyMMddHHmmss>.csv` into the data directory.
 
-The source files are neither moved nor deleted. Remove them from the import folder after a
-successful run; otherwise the next run analyzes them again (Azure costs) and updates their Belege.
+The source files are neither moved nor deleted. You can leave them in the import folder: the next
+run skips them unchanged, so they cost no further Azure analysis.
 
 **Ctrl-C** cancels the run: running Azure requests are aborted, the open transaction is rolled back,
 the CSV log is still written and Hermine exits with code 1. A second Ctrl-C terminates immediately.
@@ -314,32 +316,35 @@ For every document of a file that the model classifies as invoice:
 
 A file is stored as one document in BelegManager, which belongs to one Beleg. If a file contains
 several invoices, only the first one is imported; the others are reported as errors. Documents that
-are not invoices are skipped.
+are not invoices are not imported and reported as errors, too.
 
 ### Re-Imports
 
 A file counts as already imported if a non-deleted BelegManager document with the same file name
 (original or stored name) has the same content (SHA-256). Then:
 
-- its Beleg is **updated** with the new analysis (name, number, dates, amount, VAT, comment;
-  manual changes to these fields in BelegManager are overwritten), or
-- if the document has no Beleg yet (e.g. a document added in BelegManager but not assigned), a new
-  Beleg is created and linked to it.
+- if the document has a Beleg, the file is **skipped** before the analysis: no Azure costs, and
+  manual changes in BelegManager are kept. This also holds if the Beleg was deleted in BelegManager,
+  so it is not created again;
+- if the document has no Beleg yet (e.g. a document added in BelegManager but not assigned), the
+  file is analyzed and a new Beleg is created and linked to it.
 
 A file with the same name but different content is imported as a new document and Beleg.
 
 ### CSV Import Log
 
-One row per analyzed document, or per file if the analysis failed:
+One row per analyzed document, or per file if it was skipped or its analysis failed:
 
 ```csv
-OriginalPath,BelegID,BelegName,BelegDate,InvoiceTotal,InvoiceTotalConfidence,VatRate
-C:\Users\<you>\Documents\BelegManager-Import\cafe1.pdf,123,Caffè from Bar Centrale to Max Mustermann,2026-08-08,12.00,0.84,7.00
-C:\Users\<you>\Documents\BelegManager-Import\scan.png,,,,,,
+OriginalPath,BelegID,BelegName,BelegDate,InvoiceTotal,InvoiceTotalConfidence,VatRate,Status,Error
+C:\Users\<you>\Documents\BelegManager-Import\cafe1.pdf,123,Caffè from Bar Centrale to Max Mustermann,2026-08-08,12.00,0.84,7.00,imported,
+C:\Users\<you>\Documents\BelegManager-Import\cafe2.pdf,77,Caffè from Bar Centrale to Max Mustermann,2026-08-09,8.50,,,skipped,
+C:\Users\<you>\Documents\BelegManager-Import\scan.png,,,,,,,failed,no document recognized
 ```
 
-Empty Beleg columns mean the document was not imported; the reason is in the console log
-(`level=WARN`).
+`Status` is `imported`, `skipped` (already imported unchanged, not analyzed again) or `failed`;
+`Error` holds the reason of a failure, which is also in the console log (`level=WARN`). Skipped rows
+show the existing Beleg and no analysis values.
 
 ---
 
@@ -358,7 +363,7 @@ Empty Beleg columns mean the document was not imported; the reason is in the con
 | Ctrl-C                                                           | Requests aborted, open transaction rolled back, CSV log written, exit code 1                   |
 
 Failures of single files do not fail the run: Hermine exits with code 0 once the run is complete.
-Check the warnings in the console and the CSV import log. To undo a run, close BelegManager and
+Check the warnings in the console and the `Status`/`Error` columns of the CSV import log. To undo a run, close BelegManager and
 replace `BelegManager.db4` with the backup taken at its start (and remove the files it copied into
 the data directory).
 

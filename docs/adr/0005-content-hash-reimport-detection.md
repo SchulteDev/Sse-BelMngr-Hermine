@@ -31,3 +31,11 @@ further invoices are reported (`ErrMultipleInvoices`) instead of overwriting the
 - A re-import overwrites the Beleg's name, number, dates, amount, VAT and comment, including manual
   edits made in BelegManager.
 - Identical content under a different file name is not detected and creates a new Beleg.
+
+## Update 2026-12
+
+The match with a linked Beleg is now checked before the analysis (`Store.FindImportedBeleg`): such
+a file is skipped and not sent to Azure again, and its Beleg is not touched, even if it is marked
+deleted. Unchanged re-imports therefore cost nothing and no longer overwrite manual edits made in
+BelegManager. The update path above remains only as a fallback, e.g. for a file listed twice in one
+run.

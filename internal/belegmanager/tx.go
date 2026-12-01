@@ -77,33 +77,41 @@ func (t *Tx) Rollback() error {
 // has no Beleg yet (e.g. a document BelegManager holds unassigned), a new Beleg is created and linked to it.
 // Otherwise the file is copied into the data directory and a BmDoc_Asset, a BmDoc_Beleg and their link are created.
 func (t *Tx) CreateOrUpdateBeleg(ctx context.Context, filePath string, data BelegData) (*Beleg, error) {
-	fileBaseName := filepath.Base(filePath)
-	assets, findAssetErr := t.repo.findAssetsByFileName(ctx, fileBaseName)
-	if findAssetErr != nil {
-		return nil, findAssetErr
+	asset, findErr := findImportedAsset(ctx, t.repo, t.root, filePath)
+	if findErr != nil {
+		return nil, findErr
+	}
+	if asset == nil {
+		return t.createBelegWithLinkedAsset(ctx, filePath, data)
 	}
 
-	for _, asset := range assets {
-		if asset.IsDeleted() || asset.InternalPath == nil || !filepath.IsLocal(*asset.InternalPath) {
-			continue
-		}
-		sameContent, compareErr := t.isAlreadyImported(filePath, *asset.InternalPath)
-		if compareErr != nil {
-			return nil, compareErr
-		}
-		if !sameContent {
-			continue
-		}
-
-		beleg, updateErr := t.repo.updateBeleg(ctx, data, asset)
-		if errors.Is(updateErr, errBelegNotFound) {
-			return t.createBelegForAsset(ctx, data, asset)
-		}
-
-		return beleg, updateErr
+	beleg, updateErr := t.repo.updateBeleg(ctx, data, asset)
+	if errors.Is(updateErr, errBelegNotFound) {
+		return t.createBelegForAsset(ctx, data, asset)
 	}
 
-	return t.createBelegWithLinkedAsset(ctx, filePath, data)
+	return beleg, updateErr
+}
+
+// FindImportedBeleg returns the Beleg of the file at filePath if the file is already imported unchanged: a
+// non-deleted BmDoc_Asset named like it (by name or internalPath) refers to a file in the data directory with the
+// same content (SHA-256), and that asset is linked to a Beleg. The first such asset is considered, as by
+// Tx.CreateOrUpdateBeleg. The linked Beleg is returned even if it is marked as deleted in BelegManager, so that a
+// Beleg the user deleted is not created again. It returns nil, nil if the file is not imported yet or its asset has
+// no Beleg (CreateOrUpdateBeleg then creates one).
+func (s *Store) FindImportedBeleg(ctx context.Context, filePath string) (*Beleg, error) {
+	repo := newRepository(s.db, s.now)
+	asset, findErr := findImportedAsset(ctx, repo, s.root, filePath)
+	if findErr != nil || asset == nil {
+		return nil, findErr
+	}
+
+	beleg, belegErr := repo.findBelegByAsset(ctx, asset)
+	if errors.Is(belegErr, errBelegNotFound) {
+		return nil, nil
+	}
+
+	return beleg, belegErr
 }
 
 // LinkCategory links the category categoryName to beleg, creating the category if it does not exist yet.
@@ -152,14 +160,38 @@ func (t *Tx) createBelegForAsset(ctx context.Context, data BelegData, asset *Ass
 	return beleg, nil
 }
 
-// isAlreadyImported reports whether the data directory contains a file named name with the same content as the
-// file to import at filePath.
-func (t *Tx) isAlreadyImported(filePath, name string) (bool, error) {
+// findImportedAsset returns the first (oldest) non-deleted asset that is named like the file at filePath (by name
+// or internalPath) and refers to a file in root with the same content, or nil if there is none.
+func findImportedAsset(ctx context.Context, repo *repository, root *os.Root, filePath string) (*Asset, error) {
+	assets, findAssetErr := repo.findAssetsByFileName(ctx, filepath.Base(filePath))
+	if findAssetErr != nil {
+		return nil, findAssetErr
+	}
+
+	for _, asset := range assets {
+		if asset.IsDeleted() || asset.InternalPath == nil || !filepath.IsLocal(*asset.InternalPath) {
+			continue
+		}
+		sameContent, compareErr := hasSameContent(root, filePath, *asset.InternalPath)
+		if compareErr != nil {
+			return nil, compareErr
+		}
+		if sameContent {
+			return asset, nil
+		}
+	}
+
+	return nil, nil
+}
+
+// hasSameContent reports whether root contains a file named name with the same content as the file to import at
+// filePath.
+func hasSameContent(root *os.Root, filePath, name string) (bool, error) {
 	fileToImportInfo, statErr := os.Stat(filePath)
 	if statErr != nil {
 		return false, fmt.Errorf("failed to check for file to import: %w", statErr)
 	}
-	existingFileInfo, existingStatErr := t.root.Stat(name)
+	existingFileInfo, existingStatErr := root.Stat(name)
 	if errors.Is(existingStatErr, os.ErrNotExist) {
 		return false, nil
 	}
@@ -174,7 +206,7 @@ func (t *Tx) isAlreadyImported(filePath, name string) (bool, error) {
 	if hashErr != nil {
 		return false, fmt.Errorf("failed to hash file to import: %w", hashErr)
 	}
-	existingFileHash, existingHashErr := hashFile(t.root.Open(name))
+	existingFileHash, existingHashErr := hashFile(root.Open(name))
 	if existingHashErr != nil {
 		return false, fmt.Errorf("failed to hash file %s in the data directory: %w", name, existingHashErr)
 	}

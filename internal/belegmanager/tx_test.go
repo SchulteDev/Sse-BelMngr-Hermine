@@ -346,3 +346,92 @@ func sourceUUIDs(links []Link) []string {
 
 	return uuids
 }
+
+func TestStore_FindImportedBeleg(t *testing.T) {
+	setUp := func(t *testing.T) (*Store, *Beleg) {
+		t.Helper()
+		dataDir := t.TempDir()
+		copyDatabaseFixture(t, dataDir)
+		store := openStore(t, dataDir)
+		beleg, importErr := importInTx(t, store, writeFileToImport(t, "invoice content"), testBelegData())
+		require.NoError(t, importErr)
+
+		return store, beleg
+	}
+
+	t.Run("imported unchanged", func(t *testing.T) {
+		store, importedBeleg := setUp(t)
+
+		// The same content in a file of the same name elsewhere counts as the same file.
+		found, err := store.FindImportedBeleg(t.Context(), writeFileToImport(t, "invoice content"))
+
+		require.NoError(t, err)
+		assert.Equal(t, importedBeleg, found)
+	})
+
+	t.Run("Beleg deleted in BelegManager", func(t *testing.T) {
+		store, importedBeleg := setUp(t)
+		_, execErr := store.db.ExecContext(t.Context(), "UPDATE BmDoc_Beleg SET deleteState = 1")
+		require.NoError(t, execErr)
+
+		found, err := store.FindImportedBeleg(t.Context(), writeFileToImport(t, "invoice content"))
+
+		require.NoError(t, err)
+		require.NotNil(t, found, "a deleted Beleg must not be created again")
+		assert.Equal(t, importedBeleg.ID, found.ID)
+		assert.True(t, found.IsDeleted())
+	})
+
+	t.Run("same name and size, different content", func(t *testing.T) {
+		store, _ := setUp(t)
+
+		found, err := store.FindImportedBeleg(t.Context(), writeFileToImport(t, "INVOICE content"))
+
+		require.NoError(t, err)
+		assert.Nil(t, found)
+	})
+
+	t.Run("asset deleted", func(t *testing.T) {
+		store, _ := setUp(t)
+		_, execErr := store.db.ExecContext(t.Context(), "UPDATE BmDoc_Asset SET deleteState = 1")
+		require.NoError(t, execErr)
+
+		found, err := store.FindImportedBeleg(t.Context(), writeFileToImport(t, "invoice content"))
+
+		require.NoError(t, err)
+		assert.Nil(t, found)
+	})
+
+	t.Run("not imported", func(t *testing.T) {
+		dataDir := t.TempDir()
+		copyDatabaseFixture(t, dataDir)
+		store := openStore(t, dataDir)
+
+		found, err := store.FindImportedBeleg(t.Context(), writeFileToImport(t, "invoice content"))
+
+		require.NoError(t, err)
+		assert.Nil(t, found)
+	})
+
+	t.Run("asset without Beleg", func(t *testing.T) {
+		dataDir := t.TempDir()
+		copyDatabaseFixture(t, dataDir)
+		store := openStore(t, dataDir)
+		require.NoError(t, os.WriteFile(filepath.Join(dataDir, testFileName), []byte("invoice content"), 0o600))
+		_, insertErr := store.db.ExecContext(t.Context(), insertBmDocAssetQuery, newBmDocUUID(), testFileName, 4, 0, testInvoiceDate, testInvoiceDate, 1, 1, 0, 3, 0, testFileName, 2)
+		require.NoError(t, insertErr)
+
+		found, err := store.FindImportedBeleg(t.Context(), writeFileToImport(t, "invoice content"))
+
+		require.NoError(t, err)
+		assert.Nil(t, found, "an unassigned asset still needs an analysis to get a Beleg")
+	})
+
+	t.Run("file to import missing", func(t *testing.T) {
+		store, _ := setUp(t)
+
+		_, err := store.FindImportedBeleg(t.Context(), filepath.Join(t.TempDir(), testFileName))
+
+		require.ErrorIs(t, err, os.ErrNotExist)
+	})
+}

@@ -2,6 +2,7 @@ package importer
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -42,7 +43,7 @@ func TestResult_csvLogRow(t *testing.T) {
 	}
 
 	row := result.csvLogRow()
-	require.Len(t, row, 7)
+	require.Len(t, row, 9)
 	assert.Equal(t, "C:/test.pdf", row[0])
 	assert.Equal(t, "123", row[1])
 	assert.Equal(t, testBelegName, row[2])
@@ -50,11 +51,19 @@ func TestResult_csvLogRow(t *testing.T) {
 	assert.Equal(t, "12.34", row[4])
 	assert.Empty(t, row[5])
 	assert.Empty(t, row[6])
+	assert.Equal(t, "imported", row[7])
+	assert.Empty(t, row[8])
+}
+
+func TestResult_status(t *testing.T) {
+	assert.Equal(t, "imported", Result{}.status())
+	assert.Equal(t, "skipped", Result{Skipped: true}.status())
+	assert.Equal(t, "failed", Result{Err: errors.New("x")}.status())
 }
 
 func TestWriteLog(t *testing.T) {
 	results := []Result{
-		{File: testFile},
+		{File: testFile, Err: errors.New(`analysis failed: "quoted", with comma`)},
 		{
 			File: "b.pdf",
 			Document: &docintel.Document{Fields: map[string]docintel.Field{
@@ -70,14 +79,16 @@ func TestWriteLog(t *testing.T) {
 				Amount:    new(119.0),
 			},
 		},
+		{File: "c.pdf", Beleg: &belegmanager.Beleg{ID: 8, Name: "Imported before"}, Skipped: true},
 	}
 
 	var buf bytes.Buffer
 	require.NoError(t, WriteLog(&buf, results))
 
-	assert.Equal(t, "OriginalPath,BelegID,BelegName,BelegDate,InvoiceTotal,InvoiceTotalConfidence,VatRate\n"+
-		"a.pdf,,,,,,\n"+
-		`b.pdf,7,"Invoice, with comma",2025-01-01,119.00,0.95,19.00`+"\n", buf.String())
+	assert.Equal(t, "OriginalPath,BelegID,BelegName,BelegDate,InvoiceTotal,InvoiceTotalConfidence,VatRate,Status,Error\n"+
+		`a.pdf,,,,,,,failed,"analysis failed: ""quoted"", with comma"`+"\n"+
+		`b.pdf,7,"Invoice, with comma",2025-01-01,119.00,0.95,19.00,imported,`+"\n"+
+		"c.pdf,8,Imported before,,,,,skipped,\n", buf.String())
 }
 
 func TestWriteLogFile(t *testing.T) {
@@ -89,5 +100,5 @@ func TestWriteLogFile(t *testing.T) {
 	assert.Equal(t, filepath.Join(dir, "_import-log-20261201093000.csv"), logFilePath)
 	content, readErr := os.ReadFile(logFilePath)
 	require.NoError(t, readErr)
-	assert.Contains(t, string(content), "a.pdf,,,,,,\n")
+	assert.Contains(t, string(content), "a.pdf,,,,,,,imported,\n")
 }

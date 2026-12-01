@@ -1,5 +1,6 @@
 // Package importer analyzes invoice files with Document Intelligence and imports the results into BelegManager:
-// files are analyzed concurrently, every analyzed document is imported in its own transaction by a single writer.
+// files already imported unchanged are skipped, the others are analyzed concurrently, and every analyzed document
+// is imported in its own transaction by a single writer.
 package importer
 
 import (
@@ -33,6 +34,8 @@ type Analyzer interface {
 
 // Store begins transactions on the BelegManager database, see BelegManagerStore.
 type Store interface {
+	// FindImportedBeleg returns the Beleg of the file at filePath if it is already imported unchanged, else nil.
+	FindImportedBeleg(ctx context.Context, filePath string) (*belegmanager.Beleg, error)
 	Begin(ctx context.Context) (Tx, error)
 }
 
@@ -48,6 +51,12 @@ type Tx interface {
 type BelegManagerStore struct {
 	// Store is the opened BelegManager store.
 	Store *belegmanager.Store
+}
+
+// FindImportedBeleg returns the Beleg of the file at filePath if it is already imported unchanged, see
+// (*belegmanager.Store).FindImportedBeleg.
+func (s BelegManagerStore) FindImportedBeleg(ctx context.Context, filePath string) (*belegmanager.Beleg, error) {
+	return s.Store.FindImportedBeleg(ctx, filePath)
 }
 
 // Begin begins a transaction on the BelegManager database.
@@ -66,8 +75,10 @@ type Result struct {
 	File string
 	// Document is the analyzed document, nil if the analysis failed.
 	Document *docintel.Document
-	// Beleg is the created or updated Beleg, nil if the import failed.
+	// Beleg is the created or updated Beleg (the existing one if Skipped), nil if the import failed.
 	Beleg *belegmanager.Beleg
+	// Skipped reports that the file was already imported unchanged and was not analyzed again.
+	Skipped bool
 	// Err is the reason the analysis or the import failed.
 	Err error
 }
@@ -77,7 +88,7 @@ type Importer struct {
 	analyzer    Analyzer
 	store       Store
 	concurrency int
-	// writeSem serializes the transactions: SQLite has a single writer.
+	// writeSem serializes the database access (lookups and transactions): SQLite has a single writer.
 	writeSem chan struct{}
 }
 
@@ -86,8 +97,8 @@ func New(analyzer Analyzer, store Store, concurrency int) *Importer {
 	return &Importer{analyzer: analyzer, store: store, concurrency: max(concurrency, 1), writeSem: make(chan struct{}, 1)}
 }
 
-// Run analyzes and imports files and returns the results in the order of files. Failures are logged per file
-// and reported in the results.
+// Run analyzes and imports files and returns the results in the order of files. Files already imported unchanged
+// are skipped without analysis. Failures are logged per file and reported in the results.
 func (im *Importer) Run(ctx context.Context, files []string) []Result {
 	resultsPerFile := make([][]Result, len(files))
 
@@ -109,12 +120,24 @@ func (im *Importer) Run(ctx context.Context, files []string) []Result {
 	return results
 }
 
-// processFile analyzes and imports one file. It is the boundary where per-file failures are logged.
+// processFile analyzes and imports one file, unless it is already imported unchanged. It is the boundary where
+// per-file failures are logged.
 func (im *Importer) processFile(ctx context.Context, rawFilePath string) []Result {
 	filePath := filepath.Clean(rawFilePath)
 	fileLogger := logctx.From(ctx).With(slog.String("file", filePath))
 	ctx = logctx.With(ctx, fileLogger)
 	fileLogger.Log(ctx, logctx.LevelTrace, "Processing file")
+
+	importedBeleg, findErr := im.findImportedBeleg(ctx, filePath)
+	if findErr != nil {
+		fileLogger.WarnContext(ctx, "Failed to check whether the file is already imported", slog.Any("error", findErr))
+		return []Result{{File: filePath, Err: findErr}}
+	}
+	if importedBeleg != nil {
+		fileLogger.InfoContext(ctx, "File already imported, skipped",
+			slog.Any("beleg_id", importedBeleg.ID), slog.String("beleg_name", importedBeleg.Name))
+		return []Result{{File: filePath, Beleg: importedBeleg, Skipped: true}}
+	}
 
 	analysisResult, analyzeErr := im.analyzer.Analyze(ctx, filePath)
 	if analyzeErr != nil {
@@ -152,6 +175,30 @@ func (im *Importer) processFile(ctx context.Context, rawFilePath string) []Resul
 	return results
 }
 
+// findImportedBeleg returns the Beleg of the file at filePath if it is already imported unchanged, else nil.
+func (im *Importer) findImportedBeleg(ctx context.Context, filePath string) (*belegmanager.Beleg, error) {
+	if err := im.acquireDatabase(ctx); err != nil {
+		return nil, err
+	}
+	defer im.releaseDatabase()
+
+	return im.store.FindImportedBeleg(ctx, filePath)
+}
+
+// acquireDatabase waits for exclusive database access, see writeSem. The caller must call releaseDatabase.
+func (im *Importer) acquireDatabase(ctx context.Context) error {
+	select {
+	case im.writeSem <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for the database: %w", context.Cause(ctx))
+	}
+}
+
+func (im *Importer) releaseDatabase() {
+	<-im.writeSem
+}
+
 // importDocument imports one analyzed document within a single transaction. On any error the transaction is
 // rolled back, which also removes a file already copied into the BelegManager directory.
 func (im *Importer) importDocument(ctx context.Context, filePath string, document *docintel.Document) (_ *belegmanager.Beleg, err error) {
@@ -159,12 +206,10 @@ func (im *Importer) importDocument(ctx context.Context, filePath string, documen
 		return nil, fmt.Errorf("%w, but %q", ErrNotAnInvoice, document.DocType)
 	}
 
-	select {
-	case im.writeSem <- struct{}{}:
-		defer func() { <-im.writeSem }()
-	case <-ctx.Done():
-		return nil, fmt.Errorf("waiting for the database: %w", context.Cause(ctx))
+	if err := im.acquireDatabase(ctx); err != nil {
+		return nil, err
 	}
+	defer im.releaseDatabase()
 
 	tx, err := im.store.Begin(ctx)
 	if err != nil {

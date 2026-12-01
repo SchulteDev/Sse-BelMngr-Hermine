@@ -65,11 +65,17 @@ func openBelegManagerStore(t *testing.T) *belegmanager.Store {
 }
 
 // TestImporter_Run_belegManager imports the example invoice into the empty BelegManager database twice:
-// the first run creates the Beleg, the second one updates it.
+// the first run analyzes it and creates the Beleg, the second one skips it without analysis.
 func TestImporter_Run_belegManager(t *testing.T) {
 	store := openBelegManagerStore(t)
 	invoiceFilePath := filepath.Join(docintelTestDataDir, invoiceExampleFileName)
-	im := New(fixtureAnalyzer(t), BelegManagerStore{Store: store}, 2)
+	var analyzeCalls atomic.Int32
+	analyzer := fixtureAnalyzer(t)
+	countingFixtureAnalyzer := analyzerFunc(func(ctx context.Context, filePath string) (*docintel.AnalyzeResult, error) {
+		analyzeCalls.Add(1)
+		return analyzer(ctx, filePath)
+	})
+	im := New(countingFixtureAnalyzer, BelegManagerStore{Store: store}, 2)
 
 	for run := range 2 {
 		results := im.Run(t.Context(), []string{invoiceFilePath})
@@ -78,10 +84,12 @@ func TestImporter_Run_belegManager(t *testing.T) {
 		result := results[0]
 		require.NoError(t, result.Err, "run %d", run)
 		assert.Equal(t, invoiceFilePath, result.File)
-		require.NotNil(t, result.Document)
+		assert.Equal(t, run == 1, result.Skipped, "run %d", run)
+		assert.Equal(t, run == 0, result.Document != nil, "run %d", run)
+		assert.EqualValues(t, 1, analyzeCalls.Load(), "run %d: only the first run analyzes the file", run)
 		beleg := result.Beleg
 		require.NotNil(t, beleg)
-		assert.EqualValues(t, 1, beleg.ID, "run %d must create or update the same Beleg", run)
+		assert.EqualValues(t, 1, beleg.ID, "run %d must create or return the same Beleg", run)
 		assert.Equal(t, "MICROSOFT AND CONTONSO PARTNERSHIP PR... from CONTOSO to MICROSOFT", beleg.Name)
 		assert.Equal(t, "654123", *beleg.Number)
 		assert.InEpsilon(t, 118368, *beleg.Amount, 0)
@@ -116,7 +124,7 @@ func TestImporter_Run_boundedConcurrency(t *testing.T) {
 			filesToImport[i] = fmt.Sprintf("invoice-%d.pdf", i)
 		}
 
-		results := New(analyzer, nil, concurrency).Run(t.Context(), filesToImport)
+		results := New(analyzer, &fakeStore{}, concurrency).Run(t.Context(), filesToImport)
 
 		require.Len(t, results, fileCount, "one result per file must be collected")
 		for i, result := range results {

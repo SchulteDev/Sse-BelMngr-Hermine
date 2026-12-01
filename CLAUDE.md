@@ -56,8 +56,11 @@ BelegManager data model as used here (we do not own this schema; match what the 
 - UUIDs are stored with braces: `{xxxxxxxx-…}`; timestamps as `2006-01-02T15:04:05.000Z` (local
   time with literal `Z`, unconfirmed against BelegManager).
 - Re-import: a non-deleted asset with the file's name (by `name` or `internalPath`) and the same
-  SHA-256 content updates its linked Beleg (or gets a new Beleg if unassigned). Only the first
-  invoice of a multi-invoice file is imported.
+  SHA-256 content means "already imported": if it has a linked Beleg (even a deleted one), the file
+  is skipped before analysis (`Store.FindImportedBeleg`, no Azure call, Beleg untouched); if
+  unassigned, it is analyzed and gets a new Beleg. Only the first invoice of a multi-invoice file is
+  imported.
+- CSV import log columns end with `Status` (imported/skipped/failed) and `Error`.
 
 ## Rules
 

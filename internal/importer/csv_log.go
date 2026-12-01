@@ -17,6 +17,13 @@ import (
 // logFileTimestamp is the time format in the name of the CSV import log.
 const logFileTimestamp = "20060102150405"
 
+// Values of the Status column of the CSV import log.
+const (
+	statusImported = "imported"
+	statusSkipped  = "skipped"
+	statusFailed   = "failed"
+)
+
 // LogFileName returns the name of the CSV import log written at t, e.g. _import-log-20261201093000.csv.
 func LogFileName(t time.Time) string {
 	return fmt.Sprintf("_import-log-%s.csv", t.Format(logFileTimestamp))
@@ -38,11 +45,12 @@ func WriteLogFile(dir string, t time.Time, results []Result) (string, error) {
 	return logFilePath, nil
 }
 
-// WriteLog writes results as CSV with a header row to w.
+// WriteLog writes results as CSV with a header row to w. The Status column is imported, skipped (already imported
+// unchanged) or failed; the Error column holds the error message of failed rows.
 func WriteLog(w io.Writer, results []Result) error {
 	csvWriter := csv.NewWriter(w)
 
-	csvHeaders := []string{"OriginalPath", "BelegID", "BelegName", "BelegDate", docintel.FieldInvoiceTotal, "InvoiceTotalConfidence", "VatRate"}
+	csvHeaders := []string{"OriginalPath", "BelegID", "BelegName", "BelegDate", docintel.FieldInvoiceTotal, "InvoiceTotalConfidence", "VatRate", "Status", "Error"}
 	if err := csvWriter.Write(csvHeaders); err != nil {
 		return err
 	}
@@ -60,12 +68,30 @@ func (r Result) csvLogRow() []string {
 	belegColumns := belegToCsvLog(r.Beleg)
 	documentColumns := documentToCsvLog(r.Document)
 
-	row := make([]string, 0, 1+len(belegColumns)+len(documentColumns))
+	errorMessage := ""
+	if r.Err != nil {
+		errorMessage = r.Err.Error()
+	}
+
+	row := make([]string, 0, 1+len(belegColumns)+len(documentColumns)+2) // + Status, Error
 	row = append(row, r.File)
 	row = append(row, belegColumns...)
 	row = append(row, documentColumns...)
+	row = append(row, r.status(), errorMessage)
 
 	return row
+}
+
+// status returns the value of the Status column.
+func (r Result) status() string {
+	switch {
+	case r.Err != nil:
+		return statusFailed
+	case r.Skipped:
+		return statusSkipped
+	default:
+		return statusImported
+	}
 }
 
 func belegToCsvLog(beleg *belegmanager.Beleg) []string {
