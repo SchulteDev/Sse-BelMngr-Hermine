@@ -1,4 +1,5 @@
-.claude/
+.claude/*
+!.claude/settings.json
 hermine/testdata/copied_*_BelegManager_empty.db4
 .env
 Sse-BelMngr-Hermine.exe
