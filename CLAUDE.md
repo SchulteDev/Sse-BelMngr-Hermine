@@ -60,7 +60,8 @@ BelegManager data model as used here (we do not own this schema; match what the 
   is skipped before analysis (`Store.FindImportedBeleg`, no Azure call, Beleg untouched); if
   unassigned, it is analyzed and gets a new Beleg. Only the first invoice of a multi-invoice file is
   imported.
-- CSV import log columns end with `Status` (imported/skipped/failed) and `Error`.
+- Exit codes: 0 success, 1 error/interrupted, 2 run completed but documents failed
+  (`errImportFailures`); CSV log columns end with `Status` (imported/skipped/failed) and `Error`.
 
 ## Rules
 

@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 
 	"github.com/spf13/cobra"
 )
@@ -24,14 +25,32 @@ type BuildInfo struct {
 // runFunc runs the command with the resolved configuration.
 type runFunc func(ctx context.Context, cmd *cobra.Command, cfg Config) error
 
-// Execute runs the root command with the arguments of the process and returns the exit code.
+// Exit codes of Execute.
+const (
+	exitOK = 0
+	// exitError means the run failed, e.g. invalid configuration or an inaccessible database.
+	exitError = 1
+	// exitImportFailures means the run completed, but documents failed to import.
+	exitImportFailures = 2
+)
+
+// Execute runs the root command with the arguments of the process and returns the exit code: 0 on success,
+// 2 if documents failed to import, 1 for any other error.
 func Execute(ctx context.Context, info BuildInfo) int {
 	//nolint:contextcheck // RunE passes cmd.Context(), which is ctx
-	if err := NewRootCommand(info).ExecuteContext(ctx); err != nil {
-		return 1
-	}
+	return exitCode(NewRootCommand(info).ExecuteContext(ctx))
+}
 
-	return 0
+// exitCode maps the error of the root command to the exit code of the process.
+func exitCode(err error) int {
+	switch {
+	case err == nil:
+		return exitOK
+	case errors.Is(err, errImportFailures):
+		return exitImportFailures
+	default:
+		return exitError
+	}
 }
 
 // NewRootCommand returns the root command.

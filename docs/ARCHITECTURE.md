@@ -58,6 +58,7 @@ sequenceDiagram
     end
     IM -->> CLI: results
     CLI ->> CLI: write _import-log-<timestamp>.csv
+    CLI ->> CLI: exit code 2 if any document failed
 ```
 
 1. `PreRunE` loads `.env`, applies env vars and the config file to all flags not given on the
@@ -74,6 +75,8 @@ sequenceDiagram
    documents is imported (see below).
 6. The CSV log is written to the data directory, also after Ctrl-C, with a `Status`
    (`imported`/`skipped`/`failed`) and an `Error` column.
+7. If any result has an error, `runImport` returns an error wrapping `errImportFailures` and
+   `Execute` exits with code 2 (Ctrl-C and other errors: 1).
 
 ## Document Intelligence Client
 
@@ -138,7 +141,9 @@ and link are created. A file is one asset, so only the first invoice of a multi-
 
 - Errors are wrapped with `%w` and **logged once at a boundary**: per file in
   `importer.processFile` (`WARN`, the run continues), and for fatal errors by Cobra, which prints
-  `Error: …` to stderr; the exit code is then 1. Lower layers return errors without logging them.
+  `Error: …` to stderr. Lower layers return errors without logging them.
+- Exit codes (`cli.Execute`): 0 success, 2 if documents failed (`errImportFailures`, returned after
+  the CSV log is written), 1 for any other error including Ctrl-C.
 - Sentinel errors for callers and tests: `belegmanager.ErrUnsupportedDBVersion`,
   `ErrMissingTables`; `importer.ErrNotAnInvoice`, `ErrNoDocument`, `ErrMultipleInvoices`;
   `docintel.ErrAnalysisFailed`, `ErrUnexpectedResponse`, `*docintel.HTTPError`.

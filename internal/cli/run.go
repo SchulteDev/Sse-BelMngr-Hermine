@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -15,8 +16,12 @@ import (
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
+// errImportFailures is returned by runImport when documents failed to import; the run itself completed.
+var errImportFailures = errors.New("import incomplete")
+
 // runImport backs up the BelegManager database, imports the files matching cfg.FilesToImportGlob and writes the
-// CSV import log. Failures of single files are logged and do not fail the run.
+// CSV import log. Failures of single files are logged and do not stop the run, but make it return an error
+// wrapping errImportFailures at the end. Files skipped as already imported are no failures.
 func runImport(ctx context.Context, cmd *cobra.Command, cfg Config) error {
 	logger := newLogger(cmd.OutOrStdout(), cfg.LogLevel)
 	if cfg.ConfigFile != "" {
@@ -67,5 +72,21 @@ func runImport(ctx context.Context, cmd *cobra.Command, cfg Config) error {
 		return fmt.Errorf("import interrupted: %w", context.Cause(ctx))
 	}
 
-	return nil
+	return importFailuresErr(results)
+}
+
+// importFailuresErr returns an error wrapping errImportFailures if any of results failed, else nil.
+func importFailuresErr(results []importer.Result) error {
+	failed := 0
+	for _, result := range results {
+		if result.Err != nil {
+			failed++
+		}
+	}
+	if failed == 0 {
+		return nil
+	}
+
+	return fmt.Errorf("%w: %d of %d documents failed, see the warnings above and the CSV import log",
+		errImportFailures, failed, len(results))
 }
