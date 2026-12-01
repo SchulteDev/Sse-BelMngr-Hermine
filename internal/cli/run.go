@@ -59,7 +59,7 @@ func runImport(ctx context.Context, cmd *cobra.Command, cfg Config) error {
 	}
 
 	analyzer := docintel.New(docintel.Config{Endpoint: cfg.DIEndpoint, Key: cfg.DIKey, Timeout: cfg.DITimeout})
-	results := importer.New(analyzer, importer.BelegManagerStore{Store: store}, cfg.Concurrency).Run(ctx, filesToImport)
+	results := importer.New(analyzer, store, cfg.Concurrency).Run(ctx, filesToImport)
 
 	logFilePath, logErr := importer.WriteLogFile(store.DataDir(), time.Now(), results)
 	if logErr != nil {

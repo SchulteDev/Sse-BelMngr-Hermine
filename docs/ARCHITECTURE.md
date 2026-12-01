@@ -30,12 +30,12 @@ flowchart LR
 | `internal/cli`          | Cobra root command, flags bound to a `Config` struct, viper for env/config file, `.env`, default paths per OS, logger, `runImport`. |
 | `internal/docintel`     | Client for the `prebuilt-invoice` model (REST API `2024-11-30`): upload, polling, retries; result types and field accessors. |
 | `internal/belegmanager` | `Store` (open, validate, `VACUUM INTO` backup, pruning) and `Tx` (create/update Beleg, asset, categories, links; file compensation). |
-| `internal/importer`     | Orchestration against the small interfaces `Analyzer`, `Store`, `Tx`; mapping of an invoice to `BelegData`; CSV import log. |
+| `internal/importer`     | Orchestration of an `Analyzer` (the Azure boundary) and the `belegmanager.Store`; mapping of an invoice to `BelegData`; CSV import log. |
 | `internal/logctx`       | Carries the `*slog.Logger` with per-file attributes in the `context.Context`; defines the `TRACE` level.         |
 
-`docintel` and `belegmanager` do not know each other; `importer` connects them and is unit-tested
-with fakes. Everything is under `internal/`; only `main.go` stays at the root so that
-`go install …@latest` works.
+`docintel` and `belegmanager` do not know each other; `importer` connects them and is tested with
+a fake `Analyzer` against a real store on a copy of the empty fixture database. Everything is under
+`internal/`; only `main.go` stays at the root so that `go install …@latest` works.
 
 ## Run Sequence
 

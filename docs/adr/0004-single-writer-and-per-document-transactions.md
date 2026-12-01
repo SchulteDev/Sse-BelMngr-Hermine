@@ -28,3 +28,6 @@ failed import could commit half-written rows and leave the copied file behind.
 - A hard kill during a transaction can leave a copied file without an asset (the database itself
   is rolled back by SQLite on the next open).
 - The importer depends on small `Store`/`Tx` interfaces and is unit-tested with fakes.
+
+Update 2026-12-01: the `Store`/`Tx` interfaces were removed (single implementation); the importer
+uses `*belegmanager.Store`/`*belegmanager.Tx` directly and is tested against the SQLite fixture.

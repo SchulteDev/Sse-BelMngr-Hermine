@@ -32,43 +32,6 @@ type Analyzer interface {
 	Analyze(ctx context.Context, filePath string) (*docintel.AnalyzeResult, error)
 }
 
-// Store begins transactions on the BelegManager database, see BelegManagerStore.
-type Store interface {
-	// FindImportedBeleg returns the Beleg of the file at filePath if it is already imported unchanged, else nil.
-	FindImportedBeleg(ctx context.Context, filePath string) (*belegmanager.Beleg, error)
-	Begin(ctx context.Context) (Tx, error)
-}
-
-// Tx is a transaction importing one document, see *belegmanager.Tx.
-type Tx interface {
-	CreateOrUpdateBeleg(ctx context.Context, filePath string, data belegmanager.BelegData) (*belegmanager.Beleg, error)
-	LinkCategory(ctx context.Context, categoryName string, beleg *belegmanager.Beleg) error
-	Commit() error
-	Rollback() error
-}
-
-// BelegManagerStore adapts *belegmanager.Store to Store.
-type BelegManagerStore struct {
-	// Store is the opened BelegManager store.
-	Store *belegmanager.Store
-}
-
-// FindImportedBeleg returns the Beleg of the file at filePath if it is already imported unchanged, see
-// (*belegmanager.Store).FindImportedBeleg.
-func (s BelegManagerStore) FindImportedBeleg(ctx context.Context, filePath string) (*belegmanager.Beleg, error) {
-	return s.Store.FindImportedBeleg(ctx, filePath)
-}
-
-// Begin begins a transaction on the BelegManager database.
-func (s BelegManagerStore) Begin(ctx context.Context) (Tx, error) { //nolint:ireturn // implements the Store seam
-	tx, err := s.Store.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	return tx, nil
-}
-
 // Result is the outcome for one document of a file, or for the file if it could not be analyzed.
 type Result struct {
 	// File is the path of the imported file.
@@ -86,14 +49,14 @@ type Result struct {
 // Importer analyzes files and imports them into BelegManager.
 type Importer struct {
 	analyzer    Analyzer
-	store       Store
+	store       *belegmanager.Store
 	concurrency int
 	// writeSem serializes the database access (lookups and transactions): SQLite has a single writer.
 	writeSem chan struct{}
 }
 
 // New returns an Importer analyzing at most concurrency files at a time.
-func New(analyzer Analyzer, store Store, concurrency int) *Importer {
+func New(analyzer Analyzer, store *belegmanager.Store, concurrency int) *Importer {
 	return &Importer{analyzer: analyzer, store: store, concurrency: max(concurrency, 1), writeSem: make(chan struct{}, 1)}
 }
 
@@ -228,7 +191,7 @@ func (im *Importer) importDocument(ctx context.Context, filePath string, documen
 }
 
 // importInTx creates or updates the Beleg of document, links its categories and commits tx.
-func importInTx(ctx context.Context, tx Tx, filePath string, document *docintel.Document) (*belegmanager.Beleg, error) {
+func importInTx(ctx context.Context, tx *belegmanager.Tx, filePath string, document *docintel.Document) (*belegmanager.Beleg, error) {
 	beleg, err := tx.CreateOrUpdateBeleg(ctx, filePath, belegData(document))
 	if err != nil {
 		return nil, err
