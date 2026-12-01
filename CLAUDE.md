@@ -25,7 +25,8 @@ non-existent path, so a run without the flag fails.
 [`.claude/hooks/`](.claude/hooks) feed results back; act on them in the same turn:
 
 - After a Go edit, the file is formatted and its package linted; fix the reported findings.
-- Before you stop with changed Go files, `make quick` must pass; the Stop hook blocks until it does.
+- Before you stop with changed Go files, `make quick` must pass. The Stop hook blocks once with the
+  failure, then lets you stop: fix it, do not stop again.
 - After `git push`, once CI has finished: check SonarQube Cloud with the sonarqube MCP tools
   (project key in `sonar-project.properties`, setup in CONTRIBUTING.md), or on sonarcloud.io if
   they are missing. Fix new issues and guard them.
@@ -36,8 +37,3 @@ non-existent path, so a run without the flag fails.
   Text in comments, strings and config: Grep.
 - findReferences finds, Grep proves: delete a symbol as unused only after Grep confirms it.
 - A broken or missing LSP is a finding: say so, then fall back to Grep.
-
-## Subagents
-
-Subagents do not see this file's sections. Put the real-data rule, the gopls rules and `make check`
-as the done criterion into their brief.
