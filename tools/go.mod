@@ -2,7 +2,7 @@
 // `go tool -modfile=tools/go.mod <tool>`; `go install -modfile=tools/go.mod tool` puts them on GOBIN.
 module github.com/SchulteDev/Sse-BelMngr-Hermine/tools
 
-go 1.27.4
+go 1.27.5
 
 tool (
 	github.com/go-gremlins/gremlins/cmd/gremlins

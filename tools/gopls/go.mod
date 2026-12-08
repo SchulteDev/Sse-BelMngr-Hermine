@@ -2,7 +2,7 @@
 // tools need. Install: `go install -modfile=tools/gopls/go.mod tool` from the repository root.
 module github.com/SchulteDev/Sse-BelMngr-Hermine/tools/gopls
 
-go 1.27.4
+go 1.27.5
 
 tool golang.org/x/tools/gopls
 
