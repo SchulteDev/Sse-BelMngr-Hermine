@@ -1,5 +1,81 @@
 # Changelog
 
+## [1.0.0](https://github.com/SchulteDev/Sse-BelMngr-Hermine/compare/v0.1.3...v1.0.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** --log-level no longer accepts trace, warning, fatal or panic; use debug, warn or error. An invalid level fails the run instead of falling back to info.
+* **cli:** --config/-c is no longer supported; set options as environment variables or in a .env file.
+
+### Features
+
+* **belegmanager:** detect re-imported files by SHA-256 content hash ([b854f0e](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/b854f0ed71cf6e470da93f07258064e564a08d7a))
+* **cli:** accept only slog's log levels ([0ab4d4f](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/0ab4d4fc73a8ddeba9f6348fedd61226a2deaf61))
+* **cli:** add --version flag ([e21df2a](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/e21df2a2c8c8adac5f4088765636f14752d35c00))
+* **cli:** exit with code 2 when documents failed to import ([8f828cf](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/8f828cf5f75e7e94737306376a98f6b5828db0eb))
+* **cli:** import .jpeg files with the default glob ([632c43d](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/632c43d8519ccac90fd83174ae11f87272f15044))
+* **cli:** keep all database backups by default ([9507a66](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/9507a66c7201ef528b3f93b70d047c1f9d7f9248))
+* **cli:** remove viper and the --config file option ([06521e0](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/06521e03614467feb0b46180fac4aaafca82de70))
+* **import:** skip unchanged already-imported files before analysis ([131ce31](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/131ce313006de94f6036078252af41912561c8e4))
+
+
+### Bug Fixes
+
+* **belegmanager:** create copies with mode 0600 instead of the source's ([43f724f](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/43f724f67b3d2cb678a9a625255b1bef89b4dbb0))
+* **belegmanager:** escape the database path in the SQLite URI ([7ae5e49](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/7ae5e49ea2a7ce0d116a800d7249a769c14321d7))
+* **belegmanager:** number copies whose name is taken within the same second ([a214110](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/a214110aed7b8557710b7907353c26fd5d938352))
+* **belegmanager:** remove the copy when closing the source fails ([c6bd0d9](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/c6bd0d96781402f20c5f5abb965a07aec72fe60a))
+* **belegmanager:** treat a link to a missing Beleg as no Beleg ([1b2c087](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/1b2c087cd6fd13ddc77af4fdf7f37e46ebb05eda))
+* **cli:** build the XDG documents-dir parser and its test only on non-Windows ([144bf8d](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/144bf8d40c399cfff863638aae4d782f4fe84a79))
+* **cli:** ignore CONFIG env var for --config; let Renovate update Go tools ([462abf5](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/462abf5e59fa6148d78e70c234c9bd6478d51534))
+* **cli:** reject a --di-endpoint that is not an http(s) URL ([e5781e6](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/e5781e6131b5543e880bd1bca14f4656dbd43deb))
+* **deps:** update module github.com/bmatcuk/doublestar/v4 to v4.10.1 ([#100](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/100)) ([43742aa](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/43742aa02ca441381bfd9e16c52e087d4dbeb61e))
+* **deps:** update module github.com/bmatcuk/doublestar/v4 to v4.10.2 ([#101](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/101)) ([e7a08f5](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/e7a08f5770bbf58a2e78830d460dd426d73aae45))
+* **deps:** update module github.com/bmatcuk/doublestar/v4 to v4.10.3 ([#105](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/105)) ([c26c659](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/c26c6599211a2d496cf9794ee9860c3161794cad))
+* **deps:** update module github.com/bmatcuk/doublestar/v4 to v4.10.4 ([#108](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/108)) ([436b44a](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/436b44a6a106cd2ae26e5538d9a6a2d2e73074bd))
+* **deps:** update module github.com/bmatcuk/doublestar/v4 to v4.10.7 ([#113](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/113)) ([ff62d79](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/ff62d7966a278445ee715fb5ab0975344c0adc66))
+* **deps:** update module github.com/sirupsen/logrus to v1.10.0 ([#89](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/89)) ([6296a73](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/6296a7394744ebc1371a6cc355062c38789d0cbd))
+* **deps:** update module github.com/sirupsen/logrus to v1.10.1 ([#92](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/92)) ([1c049ba](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/1c049bad8b053cd5bad5c3f0029e1369621029fc))
+* **deps:** update module github.com/sirupsen/logrus to v1.10.2 ([#96](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/96)) ([0842e6e](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/0842e6e68a70eea4d99ba4862579da989927fe62))
+* **deps:** update module github.com/spf13/pflag to v1.1.0 ([#110](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/110)) ([500e244](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/500e24401696b0d49b7fca476b4abb7b161fed95))
+* **deps:** update module github.com/stretchr/testify to v1.12.0 ([#91](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/91)) ([74497fb](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/74497fb2737a299fba8886cf46e92269158fe91a))
+* **deps:** update module github.com/stretchr/testify to v1.12.1 ([#93](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/93)) ([04c4bf1](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/04c4bf1c0fa29bf064cdaa197ebf640b2bdc5451))
+* **deps:** update module golang.org/x/sys to v0.50.0 ([#116](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/116)) ([5eb9da3](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/5eb9da37042d537ed76ab52adca4e339377dab83))
+* **deps:** update module golang.org/x/sys to v0.51.0 ([#126](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/126)) ([4232e74](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/4232e74386446e33c3aad8110c0e53e66af68b75))
+* **deps:** update module modernc.org/sqlite to v1.48.0 ([#67](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/67)) ([7ee8b6f](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/7ee8b6f985f45cfa77b1dbc4ab41ab5e3a8f0a6c))
+* **deps:** update module modernc.org/sqlite to v1.48.1 ([#69](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/69)) ([3637106](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/36371063309be588c0aa64b9d99e512bc2c02856))
+* **deps:** update module modernc.org/sqlite to v1.48.2 ([#71](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/71)) ([1b91e63](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/1b91e636e4a40271b0a91cf3ecf00a9f74f65376))
+* **deps:** update module modernc.org/sqlite to v1.49.0 ([#72](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/72)) ([4b952ca](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/4b952cad9424aa9c6ec6b29239c73bb55f2929fd))
+* **deps:** update module modernc.org/sqlite to v1.49.1 ([#73](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/73)) ([60ad849](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/60ad849b14afbaa28702be16836ad435c6f0aba0))
+* **deps:** update module modernc.org/sqlite to v1.50.0 ([#75](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/75)) ([dfe85df](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/dfe85df277e5abd50f35e22c1d457f6c7ea05238))
+* **deps:** update module modernc.org/sqlite to v1.50.1 ([#78](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/78)) ([68c7555](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/68c7555acdeca1b98d96a7a9bc062eec72b63379))
+* **deps:** update module modernc.org/sqlite to v1.51.0 ([#79](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/79)) ([47fcb23](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/47fcb23dfbb80e0dd37d7b08328f5d17ab56dfcc))
+* **deps:** update module modernc.org/sqlite to v1.52.0 ([#81](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/81)) ([2846dc7](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/2846dc71721fc008a7146839a6137de555d28981))
+* **deps:** update module modernc.org/sqlite to v1.53.0 ([#83](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/83)) ([4550839](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/4550839cc3d033f853a84920cb8457244b94a19c))
+* **deps:** update module modernc.org/sqlite to v1.54.0 ([#87](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/87)) ([9e03773](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/9e0377342c623344dd99fe3a36b8d6f47da3b988))
+* **deps:** update module modernc.org/sqlite to v1.55.0 ([#86](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/86)) ([e3afcc0](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/e3afcc0dda7ad1c8b577d31446e2e6ccd93eae05))
+* **deps:** update module modernc.org/sqlite to v1.56.0 ([#88](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/88)) ([f33fce1](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/f33fce1d9dc99c2beef18b7977e0ea4b3bff2b8b))
+* **deps:** update module modernc.org/sqlite to v1.57.0 ([#95](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/95)) ([1c45e37](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/1c45e3720e73be11152def34dd40d351af6f6c6b))
+* **deps:** update module modernc.org/sqlite to v1.58.0 ([#98](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/98)) ([c381edf](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/c381edfd2f41e54adebd0b7411d9f2cceaf7c641))
+* **deps:** update module modernc.org/sqlite to v1.59.0 ([#99](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/99)) ([0966c3c](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/0966c3cc5604198d0ea6a0c5b2637498e1a49dcf))
+* **deps:** update module modernc.org/sqlite to v1.60.0 ([#102](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/102)) ([ea59ab8](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/ea59ab8f2fcbe076727903d68c1d74eb1a07eb47))
+* **deps:** update module modernc.org/sqlite to v1.60.1 ([#103](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/103)) ([5129e26](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/5129e2684aecf786ef7f0ccbb5c6b8483c571ac5))
+* **deps:** update module modernc.org/sqlite to v1.61.0 ([#107](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/107)) ([e88cf01](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/e88cf0133eccfe8d8c94e912189fda335c1d173d))
+* **deps:** update module modernc.org/sqlite to v1.61.1 ([#109](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/109)) ([5b82714](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/5b8271478879056dbfd7e72955aa15a6a07ed6fd))
+* **deps:** update module modernc.org/sqlite to v1.62.0 ([#111](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/111)) ([0e23276](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/0e23276458fcf2d86adc40b51cd524b843b8ead6))
+* **deps:** update module modernc.org/sqlite to v1.63.0 ([#114](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/114)) ([610786f](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/610786f206d469d23388844cd01db13cd4b2021e))
+* **deps:** update module modernc.org/sqlite to v1.64.0 ([#115](https://github.com/SchulteDev/Sse-BelMngr-Hermine/issues/115)) ([bd1223b](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/bd1223b4ef0b0f26cc5e1e191c882a5211e76566))
+* **docintel:** clamp Retry-After between the backoff and one minute ([2baaf84](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/2baaf84ae8f22007111e523270004efb8a105eb6))
+* **docintel:** do not cut off uploads that take longer than 30 seconds ([fabd236](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/fabd2367663377b52e10745b207f37fcbd2e66c7))
+* **docintel:** fail fast on permanent errors and report the last attempt ([24ad7ed](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/24ad7edd37340cc68e88f06ff7160c64d27c17b0))
+* **importer:** import only the first invoice of a file ([d80c77d](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/d80c77d4fc341432625f556cdb65df5f0cfd377f))
+* **import:** never link two Belege to the same unassigned asset ([f0cb724](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/f0cb724f6dd8b6ee21cedea5fc01d2a6a088369a))
+* **import:** recognize re-imports by content and never overwrite a Beleg ([960e25a](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/960e25a8dd9889d2815f3a0866c4a5a225fc169c))
+* **import:** skip a file if any asset with its content has a Beleg ([083514d](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/083514df0361ce55846022620868d534f32a58f3))
+* name backup and import log after one millisecond run timestamp ([0732b47](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/0732b47699993ff653a1fda9428c6818649aead1))
+* roll back failed imports, terminate DI polling and harden backups ([7aa4702](https://github.com/SchulteDev/Sse-BelMngr-Hermine/commit/7aa4702c3b9b70cfd19d8b8d9e61b98f9972792a))
+
 ## [0.1.3](https://github.com/SchulteDev/Sse-BelMngr-Hermine/compare/v0.1.2...v0.1.3) (2026-03-17)
 
 
