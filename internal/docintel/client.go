@@ -102,7 +102,8 @@ func (c *Client) Analyze(ctx context.Context, filePath string) (*AnalyzeResult, 
 	defer cancel()
 
 	result, err := c.analyze(ctx, filePath)
-	if err != nil && errors.Is(err, context.DeadlineExceeded) {
+	// err alone does not tell: the last attempt it wraps may match context.DeadlineExceeded after a cancellation.
+	if errors.Is(err, context.DeadlineExceeded) && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return nil, fmt.Errorf("document analysis did not complete within %s: %w", c.timeout, err)
 	}
 

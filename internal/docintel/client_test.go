@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -275,6 +276,30 @@ func TestClient_canceledContext(t *testing.T) {
 	_, err := client.Analyze(ctx, filepath.Join(testDataDirectoryName, invoiceExampleFileName))
 
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// TestClient_cancelAfterHungRequestIsNoTimeout: net/http's response header timeout matches context.DeadlineExceeded too.
+func TestClient_cancelAfterHungRequestIsNoTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		srvConn, cliConn := net.Pipe()
+		go func() { _, _ = io.Copy(io.Discard, srvConn) }() // reads the upload, but never answers
+		client := New(Config{Endpoint: "http://di.example", Key: testDIKey, Timeout: time.Hour})
+		transport, isTransport := client.hc.Transport.(*http.Transport)
+		require.True(t, isTransport)
+		transport.DialContext = func(context.Context, string, string) (net.Conn, error) { return cliConn, nil }
+		ctx, cancel := context.WithCancel(t.Context())
+		client.sleep = func(ctx context.Context, _ time.Duration) error {
+			cancel()
+			return ctx.Err()
+		}
+
+		_, err := client.Analyze(ctx, filepath.Join(testDataDirectoryName, invoiceExampleFileName))
+
+		require.ErrorIs(t, err, context.Canceled)
+		require.ErrorContains(t, err, "(last attempt: ")
+		require.ErrorContains(t, err, "timeout awaiting response headers")
+		assert.NotContains(t, err.Error(), "did not complete within")
+	})
 }
 
 func TestClient_backoff(t *testing.T) {
