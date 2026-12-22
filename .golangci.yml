@@ -145,6 +145,8 @@ linters:
               desc: use log/slog with internal/logctx
             - pkg: log$
               desc: use log/slog with internal/logctx
+            - pkg: github.com/google/uuid
+              desc: use the standard library's uuid
     # Sonar go:S2068, go:S6418, go:S6437 (G101), go:S2612 (G302, G306), go:S2077 (G201, G202), go:S2245 (G404),
     # go:S4423, go:S4830, go:S5527 (G402), go:S4790, go:S5547 (G401, G405, G5xx), gosecurity:* (G204, G107, G70x).
     gosec:

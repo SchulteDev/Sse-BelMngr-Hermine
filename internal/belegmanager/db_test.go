@@ -3,7 +3,6 @@ package belegmanager
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"testing"
 	"time"
@@ -166,10 +165,7 @@ func TestStore_PruneBackups(t *testing.T) {
 }
 
 func Test_newBmDocUUID(t *testing.T) {
-	bmDocUUID := newBmDocUUID()
-
-	match := regexp.MustCompile(`^\{[0-9a-fA-F-]{36}}$`).MatchString(bmDocUUID)
-	require.True(t, match)
+	assert.Regexp(t, `^\{[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}}$`, newBmDocUUID())
 }
 
 func execOnDatabase(t *testing.T, dataDir, query string) {

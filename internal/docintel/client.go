@@ -322,9 +322,9 @@ func (c *Client) backoff(attempt int) time.Duration {
 	return withJitter(delay)
 }
 
-// withJitter requires d >= 0: rand.Int64N panics otherwise.
+// withJitter requires d >= 0: rand.N panics otherwise.
 func withJitter(d time.Duration) time.Duration {
-	return d + time.Duration(rand.Int64N(int64(d)/jitterFractionDivisor+1)) //nolint:gosec // jitter needs no cryptographic randomness
+	return d + rand.N(d/jitterFractionDivisor+1) //nolint:gosec // jitter needs no cryptographic randomness
 }
 
 func isRetryableHTTPStatus(statusCode int) bool {
@@ -358,13 +358,10 @@ func truncateBody(body []byte) string {
 }
 
 func sleepContext(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-timer.C:
+	case <-time.After(d):
 		return nil
 	}
 }
