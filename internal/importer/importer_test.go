@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,7 +21,6 @@ import (
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager"
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager/bmtest"
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/docintel"
-	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
 const (
@@ -246,7 +244,7 @@ func TestImporter_importFiles_singleWriter(t *testing.T) {
 func TestImporter_importFiles_importsOnlyTheFirstInvoiceOfAFile(t *testing.T) {
 	store := openBelegManagerStore(t)
 	var logs bytes.Buffer
-	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	ctx := contextWithLogs(t, &logs)
 	filePath := writeInputFile(t, testFile, "invoice")
 
 	results := New(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice, docintel.DocTypeInvoice)), store, Options{Concurrency: 1}).

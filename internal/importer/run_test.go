@@ -28,10 +28,10 @@ const backupPrefix = "BelegManager-schultedevbackup-"
 // runFilePaths returns the paths of the backup and the import log of a run starting now; it is exact only in a
 // synctest bubble, whose clock stands still.
 func runFilePaths(store *belegmanager.Store) (string, string) {
-	timestamp := time.Now().Format(belegmanager.RunTimestampLayout)
+	now := time.Now()
 
-	return filepath.Join(store.DataDir(), backupPrefix+timestamp+".db4"),
-		filepath.Join(store.DataDir(), "_import-log-"+timestamp+".csv")
+	return filepath.Join(store.DataDir(), backupPrefix+now.Format(belegmanager.RunTimestampLayout)+".db4"),
+		filepath.Join(store.DataDir(), logFileName(now))
 }
 
 func contextWithLogs(t *testing.T, logs io.Writer) context.Context {

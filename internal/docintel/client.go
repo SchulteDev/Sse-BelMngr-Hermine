@@ -102,8 +102,7 @@ func (c *Client) Analyze(ctx context.Context, filePath string) (*AnalyzeResult, 
 	defer cancel()
 
 	result, err := c.analyze(ctx, filePath)
-	// err alone does not tell: the last attempt it wraps may match context.DeadlineExceeded after a cancellation.
-	if errors.Is(err, context.DeadlineExceeded) && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) {
 		return nil, fmt.Errorf("document analysis did not complete within %s: %w", c.timeout, err)
 	}
 
@@ -282,7 +281,8 @@ func withLastAttempt(err, lastErr error) error {
 		return err
 	}
 
-	return fmt.Errorf("%w (last attempt: %w)", err, lastErr)
+	// Not wrapped: net/http's response header timeout matches context.DeadlineExceeded.
+	return fmt.Errorf("%w (last attempt: %s)", err, lastErr.Error())
 }
 
 func isPermanent(err error) bool {

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -121,12 +122,7 @@ func (im *Importer) importFiles(ctx context.Context, files []string) []importRes
 	}
 	_ = g.Wait() // processFile reports failures per file in its results, never as error
 
-	var results []importResult
-	for _, r := range resultsPerFile {
-		results = append(results, r...)
-	}
-
-	return results
+	return slices.Concat(resultsPerFile...)
 }
 
 // processFile is the boundary where per-file failures are logged.

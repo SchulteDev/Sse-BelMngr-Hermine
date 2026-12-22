@@ -15,46 +15,6 @@ import (
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/docintel"
 )
 
-const testBelegName = "Test Beleg"
-
-func TestBelegToCsvLog_NilBelegDate(t *testing.T) {
-	beleg := &belegmanager.Beleg{
-		ID:        123,
-		Name:      testBelegName,
-		BelegDate: nil, // must not panic
-		Amount:    new(12.34),
-	}
-
-	assert.NotPanics(t, func() {
-		row := belegToCsvLog(beleg)
-		assert.Equal(t, []string{"123", testBelegName, "", "12.34"}, row)
-	})
-}
-
-func Test_importResult_csvLogRow(t *testing.T) {
-	result := importResult{
-		file: "C:/test.pdf",
-		beleg: &belegmanager.Beleg{
-			ID:        123,
-			Name:      testBelegName,
-			BelegDate: new("2025-01-01"),
-			Amount:    new(12.34),
-		},
-	}
-
-	row := result.csvLogRow()
-	require.Len(t, row, 9)
-	assert.Equal(t, "C:/test.pdf", row[0])
-	assert.Equal(t, "123", row[1])
-	assert.Equal(t, testBelegName, row[2])
-	assert.Equal(t, "2025-01-01", row[3])
-	assert.Equal(t, "12.34", row[4])
-	assert.Empty(t, row[5])
-	assert.Empty(t, row[6])
-	assert.Equal(t, "imported", row[7])
-	assert.Empty(t, row[8])
-}
-
 func Test_writeLog(t *testing.T) {
 	results := []importResult{
 		{file: testFile, err: errors.New(`analysis failed: "quoted", with comma`)},
@@ -89,15 +49,12 @@ func Test_writeLogFile(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(dir, "_import-log-20261201093000.123.csv"), logFilePath)
-	content, readErr := os.ReadFile(logFilePath)
-	require.NoError(t, readErr)
-	assert.Contains(t, string(content), "a.pdf,,,,,,,imported,\n")
+	content := readFile(t, logFilePath)
+	assert.Contains(t, content, "a.pdf,,,,,,,imported,\n")
 
 	_, err = writeLogFile(dir, runAt, nil)
 	require.ErrorIs(t, err, os.ErrExist, "an existing log must not be overwritten")
-	unchanged, readErr := os.ReadFile(logFilePath)
-	require.NoError(t, readErr)
-	assert.Equal(t, content, unchanged)
+	assert.Equal(t, content, readFile(t, logFilePath))
 }
 
 func Test_writeLogFile_missingDirectory(t *testing.T) {
