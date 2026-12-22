@@ -183,7 +183,8 @@ C:\Users\<you>\Documents\BelegManager-Import\scan.png,,,,,,,failed,no document r
 ```
 
 `Status` is `imported`, `skipped` (already imported unchanged) or `failed`; `Error` holds the reason,
-which is also logged as a warning.
+which is also logged as a warning. Text that a spreadsheet would run as a formula (starting with `=`,
+`+`, `-` or `@`) gets a leading `'`.
 
 ## Exit Codes and Troubleshooting
 

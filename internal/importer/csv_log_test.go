@@ -121,3 +121,36 @@ func Test_writeLog_writeError(t *testing.T) {
 
 	require.ErrorIs(t, err, errDiskFull)
 }
+
+func Test_escapeFormulas(t *testing.T) {
+	tests := []struct{ text, want string }{
+		{"", ""},
+		{"Invoice 1 from Vendor", "Invoice 1 from Vendor"},
+		{"a=b, c-d; e@f.example +1", "a=b, c-d; e@f.example +1"},
+		{"=1+1", "'=1+1"},
+		{"+1", "'+1"},
+		{"-1", "'-1"},
+		{"@SUM(A1)", "'@SUM(A1)"},
+		{"\t=1", "\t'=1"},
+		{"Invoice;=1+1;@x", "Invoice;'=1+1;'@x"},
+		{"first\n=1\r\n-2", "first\n'=1\r\n'-2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.text, func(t *testing.T) {
+			assert.Equal(t, tt.want, escapeFormulas(tt.text))
+		})
+	}
+}
+
+func Test_writeLog_escapesTextButNotNumbers(t *testing.T) {
+	results := []importResult{{
+		file:  "=a.pdf",
+		beleg: &belegmanager.Beleg{ID: 1, Name: "=1+1 from Vendor", Amount: new(-12.0)},
+		err:   errors.New("@failed"),
+	}}
+
+	var buf bytes.Buffer
+	require.NoError(t, writeLog(&buf, results))
+
+	assert.Contains(t, buf.String(), "\n'=a.pdf,1,'=1+1 from Vendor,,-12.00,,,failed,'@failed\n")
+}

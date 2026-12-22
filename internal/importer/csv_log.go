@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"time"
@@ -20,6 +21,14 @@ const (
 	statusSkipped  = "skipped"
 	statusFailed   = "failed"
 )
+
+// formulaStart also matches after separators within a cell: a spreadsheet may split the line at them.
+var formulaStart = regexp.MustCompile(`(^|[;\t\r\n])([=+\-@])`)
+
+// escapeFormulas keeps a spreadsheet from running text of an invoice as a formula.
+func escapeFormulas(text string) string {
+	return formulaStart.ReplaceAllString(text, "$1'$2")
+}
 
 func logFileName(t time.Time) string {
 	return fmt.Sprintf("_import-log-%s.csv", t.Format(belegmanager.RunTimestampLayout))
@@ -56,10 +65,10 @@ func (r importResult) csvLogRow() []string {
 
 	errorMessage := ""
 	if r.err != nil {
-		errorMessage = r.err.Error()
+		errorMessage = escapeFormulas(r.err.Error())
 	}
 
-	return slices.Concat([]string{r.file}, belegColumns, documentColumns, []string{r.status(), errorMessage})
+	return slices.Concat([]string{escapeFormulas(r.file)}, belegColumns, documentColumns, []string{r.status(), errorMessage})
 }
 
 func (r importResult) status() string {
@@ -80,7 +89,7 @@ func belegToCsvLog(beleg *belegmanager.Beleg) []string {
 
 	return []string{
 		strconv.FormatUint(uint64(beleg.ID), 10),
-		beleg.Name,
+		escapeFormulas(beleg.Name),
 		stringOrEmpty(beleg.BelegDate),
 		formatFloat(beleg.Amount),
 	}
