@@ -41,9 +41,7 @@ func writeFileToImport(t *testing.T, content string) string {
 }
 
 func TestStore_Import(t *testing.T) {
-	dataDir := t.TempDir()
-	bmtest.CopyEmptyDatabase(t, dataDir)
-	store := openStore(t, dataDir)
+	store := openEmptyStore(t)
 	filePath := writeFileToImport(t, "invoice content")
 
 	importedBeleg, importErr := store.Import(t.Context(), filePath, testBelegData())
@@ -53,9 +51,7 @@ func TestStore_Import(t *testing.T) {
 }
 
 func TestStore_Import_sameNameAndSizeButDifferentContentCreatesNewBeleg(t *testing.T) {
-	dataDir := t.TempDir()
-	bmtest.CopyEmptyDatabase(t, dataDir)
-	store := openStore(t, dataDir)
+	store := openEmptyStore(t)
 	store.now = func() time.Time { return time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC) }
 
 	firstBeleg, firstErr := store.Import(t.Context(), writeFileToImport(t, "first invoice"), testBelegData())
@@ -68,7 +64,7 @@ func TestStore_Import_sameNameAndSizeButDifferentContentCreatesNewBeleg(t *testi
 	assert.NotEqual(t, firstBeleg.ID, secondBeleg.ID)
 	assert.Equal(t, categories, bmtest.DumpBmDocTables(t, store.db)["BmDoc_Kategorie"], "the categories are reused")
 	assert.Len(t, linksToBeleg(t, store, secondBeleg), 3, "linked to its asset and both categories")
-	copies, globErr := filepath.Glob(filepath.Join(dataDir, "Azure DI example english invoice_20261201*.png"))
+	copies, globErr := filepath.Glob(filepath.Join(store.DataDir(), "Azure DI example english invoice_20261201*.png"))
 	require.NoError(t, globErr)
 	assert.Len(t, copies, 1, "the second file must be copied with a time suffix")
 }
@@ -85,9 +81,7 @@ func TestStore_Import_rollbackOnError(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dataDir := t.TempDir()
-			bmtest.CopyEmptyDatabase(t, dataDir)
-			store := openStore(t, dataDir)
+			store := openEmptyStore(t)
 			filePath := writeFileToImport(t, "invoice content")
 			for _, deleteState := range tt.deleteStates {
 				_, insertErr := store.db.ExecContext(t.Context(), insertBmDocCategoryQuery,
@@ -102,7 +96,7 @@ func TestStore_Import_rollbackOnError(t *testing.T) {
 			require.ErrorContains(t, importErr, tt.wantErrSuffix)
 			assert.Nil(t, beleg)
 			assert.Equal(t, tablesBefore, bmtest.DumpBmDocTables(t, store.db), "transaction must be rolled back")
-			assert.Equal(t, []string{DatabaseFileName}, bmtest.DataDirFiles(t, dataDir), "copied file must be removed again")
+			assert.Equal(t, []string{DatabaseFileName}, bmtest.DataDirFiles(t, store.DataDir()), "copied file must be removed again")
 		})
 	}
 }
@@ -134,6 +128,7 @@ func assertBelegCreated(t *testing.T, store *Store, importedBeleg *Beleg, pathOf
 
 	beleg, findBelegErr := repo.findBelegByAsset(t.Context(), docAsset)
 	require.NoError(t, findBelegErr)
+	require.NotNil(t, beleg)
 	require.EqualValues(t, 1, beleg.ID)
 	require.Equal(t, importedBeleg, beleg)
 	assert.NotEmpty(t, beleg.UUID)
@@ -163,12 +158,7 @@ func assertBelegCreated(t *testing.T, store *Store, importedBeleg *Beleg, pathOf
 	assert.EqualValues(t, 1, *ctsCategory.DocType)
 	assertDefaultEntity(t, ctsCategory.Entity)
 
-	docLinks := linksToBeleg(t, store, beleg)
-	sources := make([]string, 0, len(docLinks))
-	for _, link := range docLinks {
-		sources = append(sources, link.SourceUUID)
-	}
-	assert.ElementsMatch(t, []string{docAsset.UUID, msCategory.UUID, ctsCategory.UUID}, sources)
+	assert.ElementsMatch(t, []string{docAsset.UUID, msCategory.UUID, ctsCategory.UUID}, sourceUUIDs(linksToBeleg(t, store, beleg)))
 }
 
 func assertDefaultEntity(t *testing.T, e Entity) {
@@ -197,9 +187,7 @@ func Test_hashFile(t *testing.T) {
 }
 
 func TestStore_Import_linksTheOldestUnassignedAsset(t *testing.T) {
-	dataDir := t.TempDir()
-	bmtest.CopyEmptyDatabase(t, dataDir)
-	store := openStore(t, dataDir)
+	store := openEmptyStore(t)
 	olderUUID := insertUnassignedAsset(t, store, testFileName)
 	newerUUID := insertUnassignedAsset(t, store, "newer-copy.pdf")
 	filePath := writeFileToImport(t, "invoice content")
@@ -214,7 +202,7 @@ func TestStore_Import_linksTheOldestUnassignedAsset(t *testing.T) {
 	assert.Contains(t, sources, olderUUID)
 	assert.NotContains(t, sources, newerUUID)
 	assert.Len(t, bmtest.DumpBmDocTables(t, store.db)["BmDoc_Asset"], 2, "no new asset")
-	assert.ElementsMatch(t, []string{DatabaseFileName, testFileName, "newer-copy.pdf"}, bmtest.DataDirFiles(t, dataDir))
+	assert.ElementsMatch(t, []string{DatabaseFileName, testFileName, "newer-copy.pdf"}, bmtest.DataDirFiles(t, store.DataDir()))
 }
 
 // insertUnassignedAsset mimics a document that BelegManager holds without a Beleg yet.
@@ -240,16 +228,9 @@ func sourceUUIDs(links []Link) []string {
 }
 
 func TestStore_FindImported(t *testing.T) {
-	newStore := func(t *testing.T) *Store {
-		t.Helper()
-		dataDir := t.TempDir()
-		bmtest.CopyEmptyDatabase(t, dataDir)
-
-		return openStore(t, dataDir)
-	}
 	setUp := func(t *testing.T) (*Store, *Beleg) {
 		t.Helper()
-		store := newStore(t)
+		store := openEmptyStore(t)
 		beleg, importErr := store.Import(t.Context(), writeFileToImport(t, "invoice content"), testBelegData())
 		require.NoError(t, importErr)
 
@@ -314,7 +295,7 @@ func TestStore_FindImported(t *testing.T) {
 	})
 
 	t.Run("not imported", func(t *testing.T) {
-		notFound(t, newStore(t), "invoice content")
+		notFound(t, openEmptyStore(t), "invoice content")
 	})
 
 	t.Run("stored file missing", func(t *testing.T) {
@@ -377,9 +358,7 @@ func linksToBeleg(t *testing.T, store *Store, beleg *Beleg) []Link {
 
 // TestStore_Import_identicalFilesInOneRun: both files are looked up before either is imported.
 func TestStore_Import_identicalFilesInOneRun(t *testing.T) {
-	dataDir := t.TempDir()
-	bmtest.CopyEmptyDatabase(t, dataDir)
-	store := openStore(t, dataDir)
+	store := openEmptyStore(t)
 	store.now = func() time.Time { return time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC) }
 	unassignedUUID := insertUnassignedAsset(t, store, testFileName)
 	files := []string{writeFileToImport(t, "invoice content"), writeFileToImport(t, "invoice content")}
@@ -401,5 +380,5 @@ func TestStore_Import_identicalFilesInOneRun(t *testing.T) {
 	require.Len(t, assets, 2, "the second file gets its own asset")
 	assert.Contains(t, sources, assets[1]["uuid"])
 	assert.ElementsMatch(t, []string{DatabaseFileName, testFileName, "Azure DI example english invoice_20261201093000.png"},
-		bmtest.DataDirFiles(t, dataDir))
+		bmtest.DataDirFiles(t, store.DataDir()))
 }

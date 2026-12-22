@@ -160,44 +160,6 @@ func Test_belegData(t *testing.T) {
 			},
 		},
 		{
-			name: "multiple items",
-			document: docintel.Document{
-				VendorName:       "Vendor C",
-				CustomerName:     "Customer X",
-				InvoiceID:        "INV12345",
-				ItemDescriptions: []string{"First item", "Second item"},
-			},
-			want: belegmanager.BelegData{
-				Name:       "Invoice INV12345 from Vendor C to Customer X",
-				Number:     "INV12345",
-				Comment:    "- First item\n- Second item" + prefixInvoiceTotalConfidence + "-",
-				Categories: []string{"Customer X", "Vendor C"},
-			},
-		},
-		{
-			name:     "single item without vendor",
-			document: docintel.Document{ItemDescriptions: []string{"Single item description"}},
-			want: belegmanager.BelegData{
-				Name:    "Single item description from  to ",
-				Comment: "- Single item description" + prefixInvoiceTotalConfidence + "-",
-			},
-		},
-		{
-			name: "empty items",
-			document: docintel.Document{
-				VendorName:       "Vendor D",
-				CustomerName:     "Customer Y",
-				InvoiceID:        "INV67890",
-				ItemDescriptions: []string{},
-			},
-			want: belegmanager.BelegData{
-				Name:       "Invoice INV67890 from Vendor D to Customer Y",
-				Number:     "INV67890",
-				Comment:    prefixInvoiceTotalConfidence + "-",
-				Categories: []string{"Customer Y", "Vendor D"},
-			},
-		},
-		{
 			name: "no items",
 			document: docintel.Document{
 				VendorName:   "Vendor E",

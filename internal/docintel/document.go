@@ -2,7 +2,6 @@ package docintel
 
 import (
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"strings"
 )
@@ -62,15 +61,19 @@ func (d *Document) UnmarshalJSON(data []byte) error {
 
 	fields := raw.Fields
 	*d = Document{
-		DocType:                raw.DocType,
-		VendorName:             fields[fieldVendorName].Content,
-		CustomerName:           fields[fieldCustomerName].Content,
-		InvoiceID:              fields[fieldInvoiceID].Content,
-		InvoiceDate:            fields[fieldInvoiceDate].ValueDate,
-		InvoiceTotal:           invoiceTotal(fields),
-		InvoiceTotalConfidence: invoiceTotalConfidence(fields),
-		VATRate:                vatRate(fields[fieldTaxDetails]),
-		ItemDescriptions:       itemDescriptions(fields[fieldItems]),
+		DocType:          raw.DocType,
+		VendorName:       fields[fieldVendorName].Content,
+		CustomerName:     fields[fieldCustomerName].Content,
+		InvoiceID:        fields[fieldInvoiceID].Content,
+		InvoiceDate:      fields[fieldInvoiceDate].ValueDate,
+		VATRate:          vatRate(fields[fieldTaxDetails]),
+		ItemDescriptions: itemDescriptions(fields[fieldItems]),
+	}
+	if total, exists := fields[fieldInvoiceTotal]; exists {
+		d.InvoiceTotalConfidence = &total.Confidence
+		if total.ValueCurrency != nil {
+			d.InvoiceTotal = &total.ValueCurrency.Amount
+		}
 	}
 
 	return nil
@@ -78,22 +81,6 @@ func (d *Document) UnmarshalJSON(data []byte) error {
 
 func (d *Document) IsInvoice() bool {
 	return d.DocType == DocTypeInvoice
-}
-
-func invoiceTotal(fields map[string]field) *float64 {
-	if total, exists := fields[fieldInvoiceTotal]; exists && total.ValueCurrency != nil {
-		return &total.ValueCurrency.Amount
-	}
-
-	return nil
-}
-
-func invoiceTotalConfidence(fields map[string]field) *float64 {
-	if total, exists := fields[fieldInvoiceTotal]; exists {
-		return &total.Confidence
-	}
-
-	return nil
 }
 
 func vatRate(taxDetails field) *float64 {
@@ -126,10 +113,6 @@ func itemDescriptions(items field) []string {
 func parseVATRate(s string) (float64, error) {
 	vatAsString, _, _ := strings.Cut(s, "%")
 	vatAsString = strings.TrimRight(vatAsString, " \t")
-	vat, err := strconv.ParseFloat(strings.ReplaceAll(vatAsString, ",", "."), 64)
-	if err != nil {
-		return 0, fmt.Errorf("invalid VAT rate %q: %w", s, err)
-	}
 
-	return vat, nil
+	return strconv.ParseFloat(strings.ReplaceAll(vatAsString, ",", "."), 64)
 }

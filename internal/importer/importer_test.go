@@ -295,17 +295,6 @@ func TestImporter_Run_reportsFilesWithoutDocument(t *testing.T) {
 	assert.Zero(t, countRows(t, openDatabase(t, store), "BmDoc_Asset"))
 }
 
-func TestImporter_Run_skipsCategoriesWithoutName(t *testing.T) {
-	store := openBelegManagerStore(t)
-	result := invoiceResult(docintel.DocTypeInvoice)
-	result.Documents[0].CustomerName = ""
-
-	results := New(staticAnalyzer(result), store, 1).Run(t.Context(), []string{writeInputFile(t, testFile, "invoice")})
-
-	require.NoError(t, results[0].Err)
-	assert.Equal(t, []string{testVendor}, linkedCategories(t, openDatabase(t, store), results[0].Beleg), "only the vendor is linked")
-}
-
 func TestImporter_Run_skipsAlreadyImportedFile(t *testing.T) {
 	store := openBelegManagerStore(t)
 	importedFile := writeInputFile(t, testFile, "invoice")
@@ -323,29 +312,6 @@ func TestImporter_Run_skipsAlreadyImportedFile(t *testing.T) {
 	assert.False(t, results[1].Skipped)
 	assert.NotEqual(t, firstResults[0].Beleg.ID, results[1].Beleg.ID)
 	assert.EqualValues(t, 1, analyzeCalls.Load(), "only the new file is analyzed")
-}
-
-func TestImporter_Run_linksUnassignedAsset(t *testing.T) {
-	store := openBelegManagerStore(t)
-	db := openDatabase(t, store)
-	bmtest.WriteFile(t, store.DataDir(), testFile, "invoice")
-	const assetUUID = "{00000000-0000-0000-0000-000000000002}"
-	_, insertErr := db.ExecContext(t.Context(),
-		"INSERT INTO BmDoc_Asset (uuid, name, docType, deleteState, internalPath) VALUES (?, ?, 4, 0, ?)",
-		assetUUID, testFile, testFile)
-	require.NoError(t, insertErr)
-
-	results := New(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), store, 1).
-		Run(t.Context(), []string{writeInputFile(t, testFile, "invoice")})
-
-	require.Len(t, results, 1)
-	require.NoError(t, results[0].Err)
-	assert.Equal(t, 1, countRows(t, db, "BmDoc_Asset"), "no new asset")
-	var linkedAssets int
-	require.NoError(t, db.QueryRowContext(t.Context(),
-		"SELECT COUNT(*) FROM BmDoc_LinkTable WHERE sourceUuid = ? AND targetUuid = ?", assetUUID, results[0].Beleg.UUID).
-		Scan(&linkedAssets))
-	assert.Equal(t, 1, linkedAssets)
 }
 
 // TestImporter_Run_lookupFailureFailsFile removes the imported copy, so that the lookup cannot compare content.

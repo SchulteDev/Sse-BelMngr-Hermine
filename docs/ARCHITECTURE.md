@@ -62,7 +62,7 @@ sequenceDiagram
 - **Schema guard:** `belegmanager.Open` refuses another `databaseVersion` or a missing `BmDoc_*` table; rows are written the way BelegManager does, the schema is never changed.
 - **Backup before writing:** `VACUUM INTO` before the first write, a failed backup aborts the run; backup and CSV log share one run timestamp and are never overwritten ([ADR 0003](adr/0003-vacuum-into-backups-with-opt-in-pruning.md)).
 - **Single database user:** many files are analyzed at a time, but the `Store` serializes its database access with a one-slot lock ([ADR 0004](adr/0004-single-writer-and-per-document-transactions.md)).
-- **One transaction per document:** `Store.Import`; its rollback also removes the files copied in it, all file writes go through an `os.Root` on the data directory ([ADR 0004](adr/0004-single-writer-and-per-document-transactions.md)).
+- **One transaction per document:** `Store.Import`; its rollback also removes the file copied in it, all file writes go through an `os.Root` on the data directory ([ADR 0004](adr/0004-single-writer-and-per-document-transactions.md)).
 - **Re-import detection:** a non-deleted asset of the same name and SHA-256 with a Beleg (even a deleted one) skips the file; `Import` looks the file up again in its transaction and links the new Beleg to an unassigned one ([ADR 0005](adr/0005-content-hash-reimport-detection.md)).
 - **One invoice per file:** further invoices fail with `ErrMultipleInvoices`.
 - **Exit codes:** `errImportFailures` (after the CSV log is written) maps to 2, every other error, Ctrl-C included, to 1.

@@ -121,13 +121,9 @@ func TestStore_Backup(t *testing.T) {
 }
 
 func TestStore_PruneBackups(t *testing.T) {
-	dataDir := t.TempDir()
-	root, rootErr := os.OpenRoot(dataDir)
-	require.NoError(t, rootErr)
-	t.Cleanup(func() { assert.NoError(t, root.Close()) })
-	store := &Store{root: root, dataDir: dataDir, dbPath: filepath.Join(dataDir, DatabaseFileName), now: time.Now, dbLock: make(chan struct{}, 1)}
+	store := openEmptyStore(t)
+	dataDir := store.DataDir()
 	unrelatedFiles := []string{
-		DatabaseFileName,
 		"BelegManager-schultedevbackup-notatimestamp.db4",
 		"BelegManager-schultedevbackup-20200101000000.txt",
 		"Other-schultedevbackup-20200101000000.db4",
@@ -145,6 +141,7 @@ func TestStore_PruneBackups(t *testing.T) {
 
 	require.NoError(t, store.PruneBackups(t.Context(), 2))
 
+	assert.FileExists(t, filepath.Join(dataDir, DatabaseFileName))
 	for _, name := range unrelatedFiles {
 		assert.FileExists(t, filepath.Join(dataDir, name))
 	}
@@ -190,4 +187,13 @@ func openStore(t *testing.T, dataDir string) *Store {
 	t.Cleanup(func() { assert.NoError(t, store.Close()) })
 
 	return store
+}
+
+func openEmptyStore(t *testing.T) *Store {
+	t.Helper()
+
+	dataDir := t.TempDir()
+	bmtest.CopyEmptyDatabase(t, dataDir)
+
+	return openStore(t, dataDir)
 }

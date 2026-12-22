@@ -90,6 +90,27 @@ func (s *Store) DataDir() string {
 	return s.dataDir
 }
 
+func (s *Store) lockDB(ctx context.Context) error {
+	select {
+	case s.dbLock <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for the database: %w", context.Cause(ctx))
+	}
+}
+
+func (s *Store) unlockDB() {
+	<-s.dbLock
+}
+
+func (s *Store) repository(q queryer) *repository {
+	if s.wrapQueryer != nil {
+		q = s.wrapQueryer(q)
+	}
+
+	return newRepository(q, s.now)
+}
+
 func openSQLiteDB(ctx context.Context, dbFilePath string) (*sqlx.DB, error) {
 	dsn, dsnErr := sqliteDSN(dbFilePath)
 	if dsnErr != nil {

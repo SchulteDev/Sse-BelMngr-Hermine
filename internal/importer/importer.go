@@ -106,12 +106,15 @@ func (im *Importer) processFile(ctx context.Context, rawFilePath string) []Resul
 		docLogger := fileLogger.With(slog.Int("document", i+1))
 		docLogger.DebugContext(ctx, "File analyzed, importing document")
 
-		if invoiceAttempted && document.IsInvoice() {
+		switch {
+		case !document.IsInvoice():
+			result.Err = fmt.Errorf("%w, but %q", ErrNotAnInvoice, document.DocType)
+		case invoiceAttempted:
 			result.Err = ErrMultipleInvoices
-		} else {
-			result.Beleg, result.Err = im.importDocument(logctx.With(ctx, docLogger), filePath, &document)
+		default:
+			invoiceAttempted = true
+			result.Beleg, result.Err = im.store.Import(logctx.With(ctx, docLogger), filePath, belegData(&document))
 		}
-		invoiceAttempted = invoiceAttempted || document.IsInvoice()
 		if result.Err != nil {
 			docLogger.WarnContext(ctx, "Failed to import document", slog.Any("error", result.Err))
 		} else {
@@ -122,12 +125,4 @@ func (im *Importer) processFile(ctx context.Context, rawFilePath string) []Resul
 	}
 
 	return results
-}
-
-func (im *Importer) importDocument(ctx context.Context, filePath string, document *docintel.Document) (*belegmanager.Beleg, error) {
-	if !document.IsInvoice() {
-		return nil, fmt.Errorf("%w, but %q", ErrNotAnInvoice, document.DocType)
-	}
-
-	return im.store.Import(ctx, filePath, belegData(document))
 }

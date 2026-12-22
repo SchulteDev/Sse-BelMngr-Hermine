@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -77,11 +78,9 @@ func TestStore_Import_databaseFailureLeavesNothingBehind(t *testing.T) {
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(t *testing.T) {
 			for succeeding := 0; ; succeeding++ {
-				dataDir := t.TempDir()
-				bmtest.CopyEmptyDatabase(t, dataDir)
-				store := openStore(t, dataDir)
+				store := openEmptyStore(t)
 				scenario.given(t, store)
-				tablesBefore, filesBefore := bmtest.DumpBmDocTables(t, store.db), bmtest.DataDirFiles(t, dataDir)
+				tablesBefore, filesBefore := bmtest.DumpBmDocTables(t, store.db), bmtest.DataDirFiles(t, store.DataDir())
 				failing := failDatabaseAfter(store, succeeding)
 
 				beleg, err := store.Import(t.Context(), writeFileToImport(t, content), testBelegData())
@@ -94,7 +93,7 @@ func TestStore_Import_databaseFailureLeavesNothingBehind(t *testing.T) {
 				require.ErrorIs(t, err, errInjected, "after %d successful calls", succeeding)
 				assert.Nil(t, beleg)
 				assert.Equal(t, tablesBefore, bmtest.DumpBmDocTables(t, store.db), "after %d successful calls", succeeding)
-				assert.Equal(t, filesBefore, bmtest.DataDirFiles(t, dataDir), "after %d successful calls", succeeding)
+				assert.Equal(t, filesBefore, bmtest.DataDirFiles(t, store.DataDir()), "after %d successful calls", succeeding)
 			}
 		})
 	}
@@ -112,9 +111,7 @@ func failDatabaseAfter(store *Store, succeeding int) *failingQueryer {
 }
 
 func TestStore_FindImported_databaseFailure(t *testing.T) {
-	dataDir := t.TempDir()
-	bmtest.CopyEmptyDatabase(t, dataDir)
-	store := openStore(t, dataDir)
+	store := openEmptyStore(t)
 	filePath := writeFileToImport(t, "invoice content")
 	imported, importErr := store.Import(t.Context(), filePath, testBelegData())
 	require.NoError(t, importErr)
@@ -136,63 +133,54 @@ func TestStore_FindImported_databaseFailure(t *testing.T) {
 }
 
 func TestStore_Backup_failure(t *testing.T) {
-	dataDir := t.TempDir()
-	bmtest.CopyEmptyDatabase(t, dataDir)
-	store := openStore(t, dataDir)
+	store := openEmptyStore(t)
 	require.NoError(t, store.db.Close())
 
 	backupPath, err := store.Backup(t.Context(), time.Now())
 
 	require.ErrorContains(t, err, "failed to back up BelegManager database")
 	assert.Empty(t, backupPath)
-	assert.Equal(t, []string{DatabaseFileName}, bmtest.DataDirFiles(t, dataDir))
+	assert.Equal(t, []string{DatabaseFileName}, bmtest.DataDirFiles(t, store.DataDir()))
 }
 
 func TestStore_PruneBackups_failures(t *testing.T) {
 	t.Run("data directory not readable", func(t *testing.T) {
-		dataDir := filepath.Join(t.TempDir(), "missing")
-		store := &Store{dataDir: dataDir, dbPath: filepath.Join(dataDir, DatabaseFileName), dbLock: make(chan struct{}, 1)}
+		store := openEmptyStore(t)
+		store.dbPath = filepath.Join(store.DataDir(), "missing", DatabaseFileName)
 
 		require.ErrorIs(t, store.PruneBackups(t.Context(), 1), os.ErrNotExist)
 	})
 
 	t.Run("backups not removable", func(t *testing.T) {
-		dataDir := t.TempDir()
+		store := openEmptyStore(t)
 		backups := []string{"BelegManager-schultedevbackup-20240101000000.db4", "BelegManager-schultedevbackup-20250101000000.db4"}
 		for _, name := range backups {
-			require.NoError(t, os.WriteFile(filepath.Join(dataDir, name), []byte("x"), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(store.DataDir(), name), []byte("x"), 0o600))
 		}
-		root, rootErr := os.OpenRoot(dataDir)
-		require.NoError(t, rootErr)
-		require.NoError(t, root.Close()) // every removal through the closed root fails
-		store := &Store{root: root, dataDir: dataDir, dbPath: filepath.Join(dataDir, DatabaseFileName), dbLock: make(chan struct{}, 1)}
+		require.NoError(t, store.root.Close()) // every removal through the closed root fails
 
 		err := store.PruneBackups(t.Context(), 1)
 
 		require.ErrorContains(t, err, "failed to remove old backup")
-		assert.Equal(t, backups, bmtest.DataDirFiles(t, dataDir))
+		assert.ElementsMatch(t, slices.Concat(backups, []string{DatabaseFileName}), bmtest.DataDirFiles(t, store.DataDir()))
 	})
 }
 
 func TestStore_Import_beginFails(t *testing.T) {
-	dataDir := t.TempDir()
-	bmtest.CopyEmptyDatabase(t, dataDir)
-	store := openStore(t, dataDir)
+	store := openEmptyStore(t)
 	require.NoError(t, store.db.Close())
 
 	beleg, err := store.Import(t.Context(), writeFileToImport(t, "invoice content"), testBelegData())
 
 	require.ErrorContains(t, err, "failed to begin database transaction")
 	assert.Nil(t, beleg)
-	assert.Equal(t, []string{DatabaseFileName}, bmtest.DataDirFiles(t, dataDir))
+	assert.Equal(t, []string{DatabaseFileName}, bmtest.DataDirFiles(t, store.DataDir()))
 }
 
 func TestStore_waitsForTheDatabase(t *testing.T) {
-	dataDir := t.TempDir()
-	bmtest.CopyEmptyDatabase(t, dataDir)
-	store := openStore(t, dataDir)
+	store := openEmptyStore(t)
 	filePath := writeFileToImport(t, "invoice content")
-	store.dbLock <- struct{}{} // another goroutine holds the database
+	require.NoError(t, store.lockDB(t.Context())) // another goroutine holds the database
 	errStopped := errors.New("stopped")
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(errStopped)
@@ -207,18 +195,16 @@ func TestStore_waitsForTheDatabase(t *testing.T) {
 		require.ErrorContains(t, err, "waiting for the database")
 	}
 	assert.Empty(t, bmtest.DumpBmDocTables(t, store.db)["BmDoc_Beleg"])
-	assert.Equal(t, []string{DatabaseFileName}, bmtest.DataDirFiles(t, dataDir))
+	assert.Equal(t, []string{DatabaseFileName}, bmtest.DataDirFiles(t, store.DataDir()))
 }
 
 func TestTx_rollback_reportsCopiesItCannotRemove(t *testing.T) {
-	dataDir := t.TempDir()
-	bmtest.CopyEmptyDatabase(t, dataDir)
-	store := openStore(t, dataDir)
+	store := openEmptyStore(t)
 	importTx, beginErr := store.begin(t.Context())
 	require.NoError(t, beginErr)
 	_, importErr := importTx.importBeleg(t.Context(), writeFileToImport(t, "invoice content"), testBelegData())
 	require.NoError(t, importErr)
-	require.NoError(t, os.Remove(filepath.Join(dataDir, testFileName)))
+	require.NoError(t, os.Remove(filepath.Join(store.DataDir(), testFileName)))
 
 	err := importTx.rollback()
 

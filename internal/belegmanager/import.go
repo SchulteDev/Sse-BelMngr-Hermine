@@ -34,11 +34,9 @@ func (s *Store) FindImported(ctx context.Context, filePath string) (*Beleg, erro
 	}
 	for _, asset := range assets {
 		beleg, belegErr := repo.findBelegByAsset(ctx, asset)
-		if errors.Is(belegErr, errBelegNotFound) {
-			continue
+		if beleg != nil || belegErr != nil {
+			return beleg, belegErr
 		}
-
-		return beleg, belegErr
 	}
 
 	return nil, nil
@@ -72,36 +70,15 @@ func (s *Store) Import(ctx context.Context, filePath string, data BelegData) (_ 
 	return beleg, nil
 }
 
-func (s *Store) lockDB(ctx context.Context) error {
-	select {
-	case s.dbLock <- struct{}{}:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("waiting for the database: %w", context.Cause(ctx))
-	}
-}
-
-func (s *Store) unlockDB() {
-	<-s.dbLock
-}
-
-func (s *Store) repository(q queryer) *repository {
-	if s.wrapQueryer != nil {
-		q = s.wrapQueryer(q)
-	}
-
-	return newRepository(q, s.now)
-}
-
-// tx also removes the files it copied into the data directory on rollback.
+// tx also removes the file it copied into the data directory on rollback.
 type tx struct {
 	tx   *sqlx.Tx
 	repo *repository
 	root *os.Root
 	now  func() time.Time
 
-	copiedFiles []string
-	committed   bool
+	// copiedFile is empty if no file was copied or the transaction is committed.
+	copiedFile string
 }
 
 // begin's caller must defer rollback, which is a no-op after commit.
@@ -118,26 +95,21 @@ func (t *tx) commit() error {
 	if err := t.tx.Commit(); err != nil {
 		return fmt.Errorf("failed to commit transaction: %w", err)
 	}
-	t.committed = true
+	t.copiedFile = ""
 
 	return nil
 }
 
 func (t *tx) rollback() error {
-	if t.committed {
-		return nil
-	}
-
 	var errs []error
 	if err := t.tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
 		errs = append(errs, fmt.Errorf("failed to roll back transaction: %w", err))
 	}
-	for _, copiedFile := range t.copiedFiles {
-		if err := t.root.Remove(copiedFile); err != nil {
+	if t.copiedFile != "" {
+		if err := t.root.Remove(t.copiedFile); err != nil {
 			errs = append(errs, fmt.Errorf("failed to remove copied file: %w", err))
 		}
 	}
-	t.copiedFiles = nil
 
 	return errors.Join(errs...)
 }
@@ -184,7 +156,7 @@ func (t *tx) asset(ctx context.Context, filePath string) (*Asset, error) {
 	if copyErr != nil {
 		return nil, copyErr
 	}
-	t.copiedFiles = append(t.copiedFiles, internalPath)
+	t.copiedFile = internalPath
 
 	return t.repo.createAsset(ctx, filepath.Base(filePath), internalPath)
 }

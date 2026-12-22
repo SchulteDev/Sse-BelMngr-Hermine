@@ -33,8 +33,6 @@ const (
 	logFieldBelegName = "beleg_name"
 )
 
-var errBelegNotFound = errors.New("BmDoc_Beleg not found")
-
 type repository struct {
 	q   queryer
 	now func() time.Time
@@ -116,18 +114,16 @@ func (r *repository) findBelegByUUID(ctx context.Context, uuid string) (*Beleg, 
 	return &doc, nil
 }
 
+// findBelegByAsset returns nil if the asset has no link or links to a missing Beleg.
 func (r *repository) findBelegByAsset(ctx context.Context, asset *Asset) (*Beleg, error) {
 	link, findLinkErr := r.findLinkByAssetAsSource(ctx, asset)
-	if findLinkErr != nil {
+	if link == nil || findLinkErr != nil {
 		return nil, findLinkErr
-	}
-	if link == nil {
-		return nil, fmt.Errorf("%w: no link for BmDoc_Asset %s", errBelegNotFound, asset.UUID)
 	}
 
 	beleg, findBelegErr := r.findBelegByUUID(ctx, link.TargetUUID)
 	if errors.Is(findBelegErr, sql.ErrNoRows) {
-		return nil, fmt.Errorf("%w: BmDoc_Asset %s links to missing %s", errBelegNotFound, asset.UUID, link.TargetUUID)
+		return nil, nil
 	}
 
 	return beleg, findBelegErr
