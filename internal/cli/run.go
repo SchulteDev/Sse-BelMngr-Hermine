@@ -18,7 +18,7 @@ func runImport(ctx context.Context, out io.Writer, cfg Config) error {
 	logger := newLogger(out, cfg.LogLevel)
 	ctx = logctx.With(ctx, logger)
 
-	filesToImport, globErr := doublestar.FilepathGlob(cfg.FilesToImportGlob)
+	filesToImport, globErr := doublestar.FilepathGlob(cfg.FilesToImportGlob, doublestar.WithFilesOnly())
 	if globErr != nil {
 		return fmt.Errorf("failed to get files to import from glob pattern %q: %w", cfg.FilesToImportGlob, globErr)
 	}

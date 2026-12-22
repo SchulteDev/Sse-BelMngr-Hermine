@@ -20,6 +20,16 @@ func Test_runImport_noFilesToImport(t *testing.T) {
 	assert.Contains(t, out.String(), `msg="No files to import found"`)
 }
 
+func Test_runImport_ignoresDirectories(t *testing.T) {
+	filesDir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(filesDir, "folder.pdf"), 0o700))
+	var out bytes.Buffer
+	cfg := Config{FilesToImportGlob: filepath.Join(filesDir, "*.pdf"), LogLevel: slog.LevelInfo, BelegManagerDataDir: t.TempDir()}
+
+	require.NoError(t, runImport(t.Context(), &out, cfg))
+	assert.Contains(t, out.String(), `msg="No files to import found"`)
+}
+
 func Test_runImport_invalidDatabase(t *testing.T) {
 	filesDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(filesDir, "invoice.pdf"), []byte("%PDF"), 0o600))
