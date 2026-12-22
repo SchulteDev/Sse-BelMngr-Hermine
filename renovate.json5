@@ -7,6 +7,8 @@
     ':disableDependencyDashboard',
   ],
   automerge: true,
+  // Automerged updates wait so that a compromised release is noticed first; security updates are not delayed.
+  minimumReleaseAge: '3 days',
   packageRules: [
     {
       matchManagers: [
