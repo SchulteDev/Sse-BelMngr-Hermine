@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"time"
 
 	"github.com/bmatcuk/doublestar/v4"
-	"github.com/spf13/cobra"
 
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/belegmanager"
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/docintel"
@@ -20,8 +20,8 @@ import (
 var errImportFailures = errors.New("import incomplete")
 
 // runImport carries on after a file fails and reports the failures only at the end; skipped files are no failures.
-func runImport(ctx context.Context, cmd *cobra.Command, cfg Config) error {
-	logger := newLogger(cmd.OutOrStdout(), cfg.LogLevel)
+func runImport(ctx context.Context, out io.Writer, cfg Config) error {
+	logger := newLogger(out, cfg.LogLevel)
 	ctx = logctx.With(ctx, logger)
 
 	filesToImport, globErr := doublestar.FilepathGlob(cfg.FilesToImportGlob)

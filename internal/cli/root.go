@@ -21,7 +21,7 @@ type BuildInfo struct {
 	Date string
 }
 
-type runFunc func(ctx context.Context, cmd *cobra.Command, cfg Config) error
+type runFunc func(ctx context.Context, out io.Writer, cfg Config) error
 
 const (
 	exitOK             = 0
@@ -31,7 +31,7 @@ const (
 
 // Execute takes args without the program name.
 func Execute(ctx context.Context, info BuildInfo, args []string, out, errOut io.Writer) int {
-	cmd := NewRootCommand(info) //nolint:contextcheck // RunE passes cmd.Context(), which is ctx
+	cmd := newRootCommand(info, runImport) //nolint:contextcheck // RunE passes cmd.Context(), which is ctx
 	cmd.SetArgs(args)
 	cmd.SetOut(out)
 	cmd.SetErr(errOut)
@@ -48,10 +48,6 @@ func exitCode(err error) int {
 	default:
 		return exitError
 	}
-}
-
-func NewRootCommand(info BuildInfo) *cobra.Command {
-	return newRootCommand(info, runImport)
 }
 
 func newRootCommand(info BuildInfo, run runFunc) *cobra.Command {
@@ -84,7 +80,7 @@ func newRootCommand(info BuildInfo, run runFunc) *cobra.Command {
 		return cfg.validate()
 	}
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		return run(cmd.Context(), cmd, *cfg)
+		return run(cmd.Context(), cmd.OutOrStdout(), *cfg)
 	}
 
 	return cmd

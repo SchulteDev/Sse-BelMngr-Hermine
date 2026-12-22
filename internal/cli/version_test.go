@@ -43,7 +43,7 @@ func TestBuildInfo_withModuleBuildInfo(t *testing.T) {
 func TestRootCommand_version(t *testing.T) {
 	isolateEnvironment(t)
 	var out bytes.Buffer
-	cmd := NewRootCommand(BuildInfo{Version: testVersion, Commit: "abc", Date: "2026-12-01"})
+	cmd := newRootCommand(BuildInfo{Version: testVersion, Commit: "abc", Date: "2026-12-01"}, nil)
 	cmd.SetOut(&out)
 	cmd.SetArgs([]string{"--version"})
 

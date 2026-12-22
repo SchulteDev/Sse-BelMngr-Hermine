@@ -3,13 +3,13 @@ package cli
 import (
 	"bytes"
 	"context"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -39,7 +39,7 @@ func executeForConfig(t *testing.T, args ...string) (Config, error) {
 	t.Helper()
 
 	var resolved Config
-	cmd := newRootCommand(BuildInfo{}, func(_ context.Context, _ *cobra.Command, cfg Config) error {
+	cmd := newRootCommand(BuildInfo{}, func(_ context.Context, _ io.Writer, cfg Config) error {
 		resolved = cfg
 		return nil
 	})
@@ -277,7 +277,7 @@ func TestConfig_dotEnvWarning(t *testing.T) {
 			dataDir := isolateEnvironment(t)
 			tt.setUp(t)
 			var stderr bytes.Buffer
-			cmd := newRootCommand(BuildInfo{}, func(context.Context, *cobra.Command, Config) error { return nil })
+			cmd := newRootCommand(BuildInfo{}, func(context.Context, io.Writer, Config) error { return nil })
 			cmd.SetArgs(requiredArgs(dataDir))
 			cmd.SetOut(&bytes.Buffer{})
 			cmd.SetErr(&stderr)
