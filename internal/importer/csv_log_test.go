@@ -55,7 +55,7 @@ func TestResult_csvLogRow(t *testing.T) {
 	assert.Empty(t, row[8])
 }
 
-func TestWriteLog(t *testing.T) {
+func Test_writeLog(t *testing.T) {
 	results := []Result{
 		{File: testFile, Err: errors.New(`analysis failed: "quoted", with comma`)},
 		{
@@ -72,7 +72,7 @@ func TestWriteLog(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	require.NoError(t, WriteLog(&buf, results))
+	require.NoError(t, writeLog(&buf, results))
 
 	assert.Equal(t, "OriginalPath,BelegID,BelegName,BelegDate,InvoiceTotal,InvoiceTotalConfidence,VatRate,Status,Error\n"+
 		`a.pdf,,,,,,,failed,"analysis failed: ""quoted"", with comma"`+"\n"+
@@ -114,10 +114,10 @@ type writerFunc func(p []byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
-func TestWriteLog_writeError(t *testing.T) {
+func Test_writeLog_writeError(t *testing.T) {
 	errDiskFull := errors.New("disk full")
 
-	err := WriteLog(writerFunc(func([]byte) (int, error) { return 0, errDiskFull }), []Result{{File: testFile}})
+	err := writeLog(writerFunc(func([]byte) (int, error) { return 0, errDiskFull }), []Result{{File: testFile}})
 
 	require.ErrorIs(t, err, errDiskFull)
 }

@@ -173,7 +173,7 @@ func TestClient_failedStatusIsTerminal(t *testing.T) {
 
 			result, err := analyzeTestInvoice(t, client)
 
-			require.ErrorIs(t, err, ErrAnalysisFailed)
+			require.ErrorIs(t, err, errAnalysisFailed)
 			assert.Nil(t, result)
 			require.ErrorContains(t, err, "InvalidRequest")
 			require.ErrorContains(t, err, "The file is corrupted or format is unsupported.")
@@ -221,9 +221,9 @@ func TestClient_nonRetryableStatus(t *testing.T) {
 
 			result, err := analyzeTestInvoice(t, client)
 
-			httpErr, isHTTPErr := errors.AsType[*HTTPError](err)
-			require.True(t, isHTTPErr, "error %v must be an *HTTPError", err)
-			assert.Equal(t, status, httpErr.StatusCode)
+			httpErr, isHTTPErr := errors.AsType[*httpError](err)
+			require.True(t, isHTTPErr, "error %v must be an *httpError", err)
+			assert.Equal(t, status, httpErr.statusCode)
 			assert.Nil(t, result)
 			_, pollRequests := fake.requestCounts()
 			assert.Equal(t, 1, pollRequests, "polling must stop at HTTP status %d", status)
@@ -237,9 +237,9 @@ func TestClient_analyzeRequestUnauthorized(t *testing.T) {
 
 	_, err := analyzeTestInvoice(t, client)
 
-	httpErr, isHTTPErr := errors.AsType[*HTTPError](err)
-	require.True(t, isHTTPErr, "error %v must be an *HTTPError", err)
-	assert.Equal(t, http.StatusUnauthorized, httpErr.StatusCode)
+	httpErr, isHTTPErr := errors.AsType[*httpError](err)
+	require.True(t, isHTTPErr, "error %v must be an *httpError", err)
+	assert.Equal(t, http.StatusUnauthorized, httpErr.statusCode)
 	analyzeRequests, pollRequests := fake.requestCounts()
 	assert.Equal(t, 1, analyzeRequests)
 	assert.Equal(t, 0, pollRequests)
@@ -383,17 +383,6 @@ func TestClient_missingFile(t *testing.T) {
 	assert.Equal(t, 0, analyzeRequests, "nothing must be sent")
 }
 
-func TestClient_zeroTimeoutMeansNoDeadline(t *testing.T) {
-	fake := &fakeDIServer{t: t, pollReplies: []fakeReply{{status: http.StatusOK, body: testSucceededBodyJSON}}}
-	client := newTestClient(fake.start().URL)
-	client.timeout = 0
-
-	result, err := analyzeTestInvoice(t, client)
-
-	require.NoError(t, err)
-	assert.Len(t, result.Documents, 1)
-}
-
 func TestClient_retriesWithExponentialBackoff(t *testing.T) {
 	unavailable := fakeReply{status: http.StatusServiceUnavailable}
 	fake := &fakeDIServer{
@@ -523,7 +512,7 @@ func TestClient_unexpectedResponses(t *testing.T) {
 
 			result, err := analyzeTestInvoice(t, client)
 
-			require.ErrorIs(t, err, ErrUnexpectedResponse)
+			require.ErrorIs(t, err, errUnexpectedResponse)
 			require.ErrorContains(t, err, tt.wantErr)
 			assert.Nil(t, result)
 			assert.Empty(t, *sleeps, "unexpected responses are not retried")
@@ -570,8 +559,8 @@ func Test_evaluatePollResponse_logsUnexpectedStatus(t *testing.T) {
 	}
 }
 
-func TestHTTPError_Error(t *testing.T) {
-	err := &HTTPError{StatusCode: http.StatusUnauthorized, Body: `{"error":"denied"}`}
+func Test_httpError_Error(t *testing.T) {
+	err := &httpError{statusCode: http.StatusUnauthorized, body: `{"error":"denied"}`}
 
 	assert.Equal(t, `Document Intelligence request failed with HTTP status 401: {"error":"denied"}`, err.Error())
 }

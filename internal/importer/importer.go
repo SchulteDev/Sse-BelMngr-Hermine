@@ -18,10 +18,10 @@ import (
 )
 
 var (
-	ErrNotAnInvoice = errors.New("document is not an invoice")
-	ErrNoDocument   = errors.New("no document recognized")
-	// ErrMultipleInvoices exists because a file is stored as one BelegManager asset, which belongs to one Beleg.
-	ErrMultipleInvoices = errors.New("file contains more than one invoice, only the first one is imported")
+	errNotAnInvoice = errors.New("document is not an invoice")
+	errNoDocument   = errors.New("no document recognized")
+	// errMultipleInvoices exists because a file is stored as one BelegManager asset, which belongs to one Beleg.
+	errMultipleInvoices = errors.New("file contains more than one invoice, only the first one is imported")
 )
 
 type Analyzer interface {
@@ -95,8 +95,8 @@ func (im *Importer) processFile(ctx context.Context, rawFilePath string) []Resul
 	}
 
 	if len(analysisResult.Documents) == 0 {
-		fileLogger.WarnContext(ctx, "Failed to import file", slog.Any("error", ErrNoDocument))
-		return []Result{{File: filePath, Err: ErrNoDocument}}
+		fileLogger.WarnContext(ctx, "Failed to import file", slog.Any("error", errNoDocument))
+		return []Result{{File: filePath, Err: errNoDocument}}
 	}
 
 	results := make([]Result, 0, len(analysisResult.Documents))
@@ -108,9 +108,9 @@ func (im *Importer) processFile(ctx context.Context, rawFilePath string) []Resul
 
 		switch {
 		case !document.IsInvoice():
-			result.Err = fmt.Errorf("%w, but %q", ErrNotAnInvoice, document.DocType)
+			result.Err = fmt.Errorf("%w, but %q", errNotAnInvoice, document.DocType)
 		case invoiceAttempted:
-			result.Err = ErrMultipleInvoices
+			result.Err = errMultipleInvoices
 		default:
 			invoiceAttempted = true
 			result.Beleg, result.Err = im.store.Import(logctx.With(ctx, docLogger), filePath, belegData(&document))

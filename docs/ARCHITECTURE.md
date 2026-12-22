@@ -64,7 +64,7 @@ sequenceDiagram
 - **Single database user:** many files are analyzed at a time, but the `Store` serializes its database access with a one-slot lock ([ADR 0004](adr/0004-single-writer-and-per-document-transactions.md)).
 - **One transaction per document:** `Store.Import`; its rollback also removes the file copied in it, all file writes go through an `os.Root` on the data directory ([ADR 0004](adr/0004-single-writer-and-per-document-transactions.md)).
 - **Re-import detection:** a non-deleted asset of the same name and SHA-256 with a Beleg (even a deleted one) skips the file; `Import` looks the file up again in its transaction and links the new Beleg to an unassigned one ([ADR 0005](adr/0005-content-hash-reimport-detection.md)).
-- **One invoice per file:** further invoices fail with `ErrMultipleInvoices`.
+- **One invoice per file:** further invoices fail with `errMultipleInvoices`.
 - **Exit codes:** `errImportFailures` (after the CSV log is written) maps to 2, every other error, Ctrl-C included, to 1.
 - **Cancellation:** Ctrl-C cancels the root context and rolls back the open transaction; after a hard kill a copied file may remain without an asset.
 

@@ -54,8 +54,8 @@ type Beleg struct {
 	BelegDate *string  `db:"belegDate"`
 }
 
-// Link corresponds to the BmDoc_LinkTable table, linking e.g. an asset or a category (source) to a Beleg (target).
-type Link struct {
+// link corresponds to the BmDoc_LinkTable table, linking e.g. an asset or a category (source) to a Beleg (target).
+type link struct {
 	ID         uint32 `db:"id"`
 	SourceUUID string `db:"sourceUuid"`
 	TargetUUID string `db:"targetUuid"`

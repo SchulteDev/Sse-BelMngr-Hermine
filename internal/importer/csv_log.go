@@ -21,18 +21,18 @@ const (
 	statusFailed   = "failed"
 )
 
-func LogFileName(t time.Time) string {
+func logFileName(t time.Time) string {
 	return fmt.Sprintf("_import-log-%s.csv", t.Format(belegmanager.RunTimestampLayout))
 }
 
 func WriteLogFile(dir string, t time.Time, results []Result) (string, error) {
-	logFilePath := filepath.Join(dir, LogFileName(t))
+	logFilePath := filepath.Join(dir, logFileName(t))
 	logFile, err := os.OpenFile(logFilePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", fmt.Errorf("failed to create CSV log file: %w", err)
 	}
 
-	writeErr := WriteLog(logFile, results)
+	writeErr := writeLog(logFile, results)
 	if err := errors.Join(writeErr, logFile.Close()); err != nil {
 		return "", fmt.Errorf("failed to write CSV log file %s: %w", logFilePath, err)
 	}
@@ -40,7 +40,7 @@ func WriteLogFile(dir string, t time.Time, results []Result) (string, error) {
 	return logFilePath, nil
 }
 
-func WriteLog(w io.Writer, results []Result) error {
+func writeLog(w io.Writer, results []Result) error {
 	header := []string{"OriginalPath", "BelegID", "BelegName", "BelegDate", "InvoiceTotal", "InvoiceTotalConfidence", "VatRate", "Status", "Error"}
 	rows := make([][]string, len(results))
 	for i, result := range results {

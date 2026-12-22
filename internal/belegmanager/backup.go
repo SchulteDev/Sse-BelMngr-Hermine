@@ -23,8 +23,8 @@ func (s *Store) Backup(ctx context.Context, at time.Time) (string, error) {
 	}
 	defer s.unlockDB()
 
-	fpWithoutFileEnding := strings.TrimSuffix(s.dbPath, DatabaseFileExtension)
-	backupPath := fpWithoutFileEnding + backupInfix + at.Format(RunTimestampLayout) + DatabaseFileExtension
+	fpWithoutFileEnding := strings.TrimSuffix(s.dbPath, databaseFileExtension)
+	backupPath := fpWithoutFileEnding + backupInfix + at.Format(RunTimestampLayout) + databaseFileExtension
 
 	vacuumIntoQuery := "VACUUM INTO " + quoteSQLiteStringLiteral(backupPath)
 	if _, vacuumErr := s.db.ExecContext(ctx, vacuumIntoQuery); vacuumErr != nil {
@@ -72,7 +72,7 @@ type backupFile struct {
 
 func listBackups(dbFilePath string) ([]backupFile, error) {
 	backupDir := filepath.Dir(dbFilePath)
-	backupPrefix := strings.TrimSuffix(filepath.Base(dbFilePath), DatabaseFileExtension) + backupInfix
+	backupPrefix := strings.TrimSuffix(filepath.Base(dbFilePath), databaseFileExtension) + backupInfix
 	entries, readDirErr := os.ReadDir(backupDir)
 	if readDirErr != nil {
 		return nil, fmt.Errorf("failed to list backups in %q: %w", backupDir, readDirErr)
@@ -81,10 +81,10 @@ func listBackups(dbFilePath string) ([]backupFile, error) {
 	var backups []backupFile
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasPrefix(name, backupPrefix) || !strings.HasSuffix(name, DatabaseFileExtension) {
+		if entry.IsDir() || !strings.HasPrefix(name, backupPrefix) || !strings.HasSuffix(name, databaseFileExtension) {
 			continue
 		}
-		rawTimestamp := strings.TrimSuffix(strings.TrimPrefix(name, backupPrefix), DatabaseFileExtension)
+		rawTimestamp := strings.TrimSuffix(strings.TrimPrefix(name, backupPrefix), databaseFileExtension)
 		// Parsing accepts the fractional seconds of RunTimestampLayout even though flatDateTime lacks them.
 		if timestamp, parseErr := time.Parse(flatDateTime, rawTimestamp); parseErr == nil {
 			backups = append(backups, backupFile{name: name, timestamp: timestamp})

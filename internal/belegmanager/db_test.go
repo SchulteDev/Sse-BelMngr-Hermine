@@ -64,7 +64,7 @@ func TestOpen_unsupportedVersion(t *testing.T) {
 	execOnDatabase(t, dataDir, "UPDATE Property SET propertyValue = '21000' WHERE propertyKey = 'databaseVersion'")
 
 	store, openErr := Open(t.Context(), dataDir)
-	require.ErrorIs(t, openErr, ErrUnsupportedDBVersion)
+	require.ErrorIs(t, openErr, errUnsupportedDBVersion)
 	assert.Nil(t, store)
 }
 
@@ -74,7 +74,7 @@ func TestOpen_missingTables(t *testing.T) {
 	execOnDatabase(t, dataDir, "DROP TABLE BmDoc_Person")
 
 	store, openErr := Open(t.Context(), dataDir)
-	require.ErrorIs(t, openErr, ErrMissingTables)
+	require.ErrorIs(t, openErr, errMissingTables)
 	assert.Nil(t, store)
 }
 

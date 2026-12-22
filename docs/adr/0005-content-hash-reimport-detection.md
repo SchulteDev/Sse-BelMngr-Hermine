@@ -22,7 +22,7 @@ equals the file's base name and whose stored file has the same size and SHA-256,
 - No such match: copy the file and create a new asset, Beleg and link.
 
 A file is one asset with one Beleg: only its first invoice is imported, further ones fail with
-`ErrMultipleInvoices`.
+`errMultipleInvoices`.
 
 ## Consequences
 

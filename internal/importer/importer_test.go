@@ -214,7 +214,7 @@ func TestImporter_Run_skipsNonInvoices(t *testing.T) {
 		Run(t.Context(), []string{writeInputFile(t, testFile, "invoice")})
 
 	require.Len(t, results, 2, "one result per document")
-	require.ErrorIs(t, results[0].Err, ErrNotAnInvoice)
+	require.ErrorIs(t, results[0].Err, errNotAnInvoice)
 	require.ErrorContains(t, results[0].Err, `"receipt"`)
 	assert.Nil(t, results[0].Beleg)
 	require.NoError(t, results[1].Err)
@@ -254,7 +254,7 @@ func TestImporter_Run_importsOnlyTheFirstInvoiceOfAFile(t *testing.T) {
 
 	require.Len(t, results, 2)
 	require.NoError(t, results[0].Err)
-	require.ErrorIs(t, results[1].Err, ErrMultipleInvoices)
+	require.ErrorIs(t, results[1].Err, errMultipleInvoices)
 	assert.Nil(t, results[1].Beleg)
 	assert.Equal(t, 1, countRows(t, openDatabase(t, store), "BmDoc_Beleg"), "the second invoice must not overwrite the first")
 	// Documents are numbered from 1 in the log; only the failed one is logged as warning.
@@ -278,7 +278,7 @@ func TestImporter_Run_importsNoFurtherInvoiceAfterTheFirstFailed(t *testing.T) {
 
 	require.Len(t, results, 2)
 	require.ErrorContains(t, results[0].Err, "is deleted")
-	require.ErrorIs(t, results[1].Err, ErrMultipleInvoices)
+	require.ErrorIs(t, results[1].Err, errMultipleInvoices)
 	assert.Nil(t, results[1].Beleg)
 	assert.Zero(t, countRows(t, db, "BmDoc_Beleg"), "the second invoice must not be imported in place of the first")
 }
@@ -291,7 +291,7 @@ func TestImporter_Run_reportsFilesWithoutDocument(t *testing.T) {
 
 	require.Len(t, results, 1, "the file must appear in the import log")
 	assert.Equal(t, filePath, results[0].File)
-	require.ErrorIs(t, results[0].Err, ErrNoDocument)
+	require.ErrorIs(t, results[0].Err, errNoDocument)
 	assert.Zero(t, countRows(t, openDatabase(t, store), "BmDoc_Asset"))
 }
 

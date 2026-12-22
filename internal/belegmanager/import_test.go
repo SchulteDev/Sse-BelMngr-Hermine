@@ -218,7 +218,7 @@ func insertUnassignedAsset(t *testing.T, store *Store, internalPath string) stri
 	return assetUUID
 }
 
-func sourceUUIDs(links []Link) []string {
+func sourceUUIDs(links []link) []string {
 	uuids := make([]string, 0, len(links))
 	for _, link := range links {
 		uuids = append(uuids, link.SourceUUID)
@@ -347,10 +347,10 @@ func TestStore_FindImported(t *testing.T) {
 	})
 }
 
-func linksToBeleg(t *testing.T, store *Store, beleg *Beleg) []Link {
+func linksToBeleg(t *testing.T, store *Store, beleg *Beleg) []link {
 	t.Helper()
 
-	var links []Link
+	var links []link
 	require.NoError(t, store.db.SelectContext(t.Context(), &links, "SELECT * FROM BmDoc_LinkTable WHERE targetUuid = ?", beleg.UUID))
 
 	return links

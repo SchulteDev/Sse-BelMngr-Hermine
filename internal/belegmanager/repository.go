@@ -47,7 +47,7 @@ func (r *repository) timestamp() string {
 }
 
 func (r *repository) createIgnoreLink(ctx context.Context, sourceUUID, targetUUID string) error {
-	result := make([]*Link, 0)
+	result := make([]*link, 0)
 	if err := r.q.SelectContext(ctx, &result, selectBmDocLinkTableQuery, sourceUUID, targetUUID); err != nil {
 		return fmt.Errorf("failed to search BmDoc_LinkTable for source %s and target %s: %w", sourceUUID, targetUUID, err)
 	}
@@ -129,8 +129,8 @@ func (r *repository) findBelegByAsset(ctx context.Context, asset *Asset) (*Beleg
 	return beleg, findBelegErr
 }
 
-func (r *repository) findLinkByAssetAsSource(ctx context.Context, asset *Asset) (*Link, error) {
-	result := make([]*Link, 0)
+func (r *repository) findLinkByAssetAsSource(ctx context.Context, asset *Asset) (*link, error) {
+	result := make([]*link, 0)
 	if err := r.q.SelectContext(ctx, &result, selectBmDocLinkTableBySourceUUIDQuery, asset.UUID); err != nil {
 		return nil, fmt.Errorf("failed to search BmDoc_LinkTable for asset %s as source: %w", asset.UUID, err)
 	}

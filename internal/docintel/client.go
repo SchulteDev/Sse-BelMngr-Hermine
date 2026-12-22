@@ -39,26 +39,26 @@ const (
 )
 
 var (
-	// ErrAnalysisFailed also covers an analysis that Document Intelligence reports as canceled.
-	ErrAnalysisFailed     = errors.New("document analysis failed")
-	ErrUnexpectedResponse = errors.New("unexpected Document Intelligence response")
+	// errAnalysisFailed also covers an analysis that Document Intelligence reports as canceled.
+	errAnalysisFailed     = errors.New("document analysis failed")
+	errUnexpectedResponse = errors.New("unexpected Document Intelligence response")
 )
 
-// HTTPError is returned for non-retryable statuses, e.g. 400, 401, 403 or 404.
-type HTTPError struct {
-	StatusCode int
-	// Body is possibly truncated.
-	Body string
+// httpError is returned for non-retryable statuses, e.g. 400, 401, 403 or 404.
+type httpError struct {
+	statusCode int
+	// body is possibly truncated.
+	body string
 }
 
-func (e *HTTPError) Error() string {
-	return fmt.Sprintf("Document Intelligence request failed with HTTP status %d: %s", e.StatusCode, e.Body)
+func (e *httpError) Error() string {
+	return fmt.Sprintf("Document Intelligence request failed with HTTP status %d: %s", e.statusCode, e.body)
 }
 
 type Config struct {
 	Endpoint string
 	Key      string
-	// Timeout covers upload and polling of one document; <= 0 means none.
+	// Timeout covers upload and polling of one document and must be positive.
 	Timeout time.Duration
 }
 
@@ -98,11 +98,8 @@ type response struct {
 }
 
 func (c *Client) Analyze(ctx context.Context, filePath string) (*AnalyzeResult, error) {
-	if c.timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, c.timeout)
-		defer cancel()
-	}
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
 
 	result, err := c.analyze(ctx, filePath)
 	if err != nil && errors.Is(err, context.DeadlineExceeded) {
@@ -123,7 +120,7 @@ func (c *Client) analyze(ctx context.Context, filePath string) (*AnalyzeResult, 
 		return nil, pollErr
 	}
 	if pollResult.AnalyzeResult == nil {
-		return nil, fmt.Errorf("%w: analyzeResult is missing", ErrUnexpectedResponse)
+		return nil, fmt.Errorf("%w: analyzeResult is missing", errUnexpectedResponse)
 	}
 	logctx.From(ctx).DebugContext(ctx, "Analysis done", slog.Int("documents", len(pollResult.AnalyzeResult.Documents)))
 
@@ -142,18 +139,18 @@ func (c *Client) enqueueAnalysis(ctx context.Context, filePath string) (*url.URL
 		return nil, err
 	}
 	if resp.statusCode != http.StatusAccepted {
-		return nil, fmt.Errorf("%w: analyze request returned HTTP status %d: %s", ErrUnexpectedResponse, resp.statusCode, truncateBody(resp.body))
+		return nil, fmt.Errorf("%w: analyze request returned HTTP status %d: %s", errUnexpectedResponse, resp.statusCode, truncateBody(resp.body))
 	}
 
 	operationLocation := resp.header.Get("Operation-Location")
 	logctx.From(ctx).DebugContext(ctx, "Analysis submitted", slog.String("operation_location", operationLocation))
 	if operationLocation == "" {
-		return nil, fmt.Errorf("%w: Operation-Location header missing", ErrUnexpectedResponse)
+		return nil, fmt.Errorf("%w: Operation-Location header missing", errUnexpectedResponse)
 	}
 
 	operationURL, parseErr := url.Parse(operationLocation)
 	if parseErr != nil {
-		return nil, fmt.Errorf("%w: invalid Operation-Location header: %w", ErrUnexpectedResponse, parseErr)
+		return nil, fmt.Errorf("%w: invalid Operation-Location header: %w", errUnexpectedResponse, parseErr)
 	}
 
 	return operationURL, nil
@@ -215,12 +212,12 @@ func (c *Client) pollUntilCompletion(ctx context.Context, pollingURL *url.URL) (
 // evaluatePollResponse returns done=false while the analysis is in progress.
 func evaluatePollResponse(ctx context.Context, resp *response) (*analysisStatus, bool, error) {
 	if resp.statusCode != http.StatusOK {
-		return nil, false, fmt.Errorf("%w: polling returned HTTP status %d: %s", ErrUnexpectedResponse, resp.statusCode, truncateBody(resp.body))
+		return nil, false, fmt.Errorf("%w: polling returned HTTP status %d: %s", errUnexpectedResponse, resp.statusCode, truncateBody(resp.body))
 	}
 
 	var status analysisStatus
 	if unmarshalErr := json.Unmarshal(resp.body, &status); unmarshalErr != nil {
-		return nil, false, fmt.Errorf("%w: failed to parse polling response: %w", ErrUnexpectedResponse, unmarshalErr)
+		return nil, false, fmt.Errorf("%w: failed to parse polling response: %w", errUnexpectedResponse, unmarshalErr)
 	}
 
 	logger := logctx.From(ctx)
@@ -229,7 +226,7 @@ func evaluatePollResponse(ctx context.Context, resp *response) (*analysisStatus,
 		logger.DebugContext(ctx, "Analysis succeeded")
 		return &status, true, nil
 	case status.isStatusFailedOrCanceled():
-		return nil, false, fmt.Errorf("%w: status %s, %s", ErrAnalysisFailed, status.Status, status.Error)
+		return nil, false, fmt.Errorf("%w: status %s, %s", errAnalysisFailed, status.Status, status.Error)
 	case status.isStatusInProgress():
 		logger.DebugContext(ctx, "Analysis running")
 	default:
@@ -239,7 +236,7 @@ func evaluatePollResponse(ctx context.Context, resp *response) (*analysisStatus,
 	return nil, false, nil
 }
 
-// doWithRetry retries transport errors, 408, 429 and 5xx until ctx is done; other 4xx become *HTTPError.
+// doWithRetry retries transport errors, 408, 429 and 5xx until ctx is done; other 4xx become *httpError.
 func (c *Client) doWithRetry(ctx context.Context, newRequest func(ctx context.Context) (*http.Request, error)) (*response, error) {
 	var lastErr error
 	for attempt := 0; ; attempt++ {
@@ -266,7 +263,7 @@ func (c *Client) doWithRetry(ctx context.Context, newRequest func(ctx context.Co
 				delay = max(delay, withJitter(retryAfter))
 			}
 		case resp.statusCode >= http.StatusBadRequest:
-			return nil, &HTTPError{StatusCode: resp.statusCode, Body: truncateBody(resp.body)}
+			return nil, &httpError{statusCode: resp.statusCode, body: truncateBody(resp.body)}
 		default:
 			return resp, nil
 		}

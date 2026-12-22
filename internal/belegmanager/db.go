@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	DatabaseFileExtension = ".db4"
-	DatabaseFileName      = "BelegManager" + DatabaseFileExtension
+	databaseFileExtension = ".db4"
+	DatabaseFileName      = "BelegManager" + databaseFileExtension
 	// RunTimestampLayout names a run's backup and CSV log; milliseconds keep the names of consecutive runs apart.
 	RunTimestampLayout = "20060102150405.000"
 
@@ -36,8 +36,8 @@ const (
 )
 
 var (
-	ErrUnsupportedDBVersion = errors.New("unsupported BelegManager database version")
-	ErrMissingTables        = errors.New("BelegManager database tables missing")
+	errUnsupportedDBVersion = errors.New("unsupported BelegManager database version")
+	errMissingTables        = errors.New("BelegManager database tables missing")
 )
 
 // Store is safe for concurrent use; it serializes its database access.
@@ -151,7 +151,7 @@ func checkSupportedDBVersion(ctx context.Context, db *sqlx.DB) error {
 	logctx.From(ctx).DebugContext(ctx, "Read BelegManager database schema version", slog.Int("version", v))
 
 	if v != supportedDBVersion {
-		return fmt.Errorf("%w: %d, supported: %d", ErrUnsupportedDBVersion, v, supportedDBVersion)
+		return fmt.Errorf("%w: %d, supported: %d", errUnsupportedDBVersion, v, supportedDBVersion)
 	}
 
 	return nil
@@ -163,7 +163,7 @@ func checkPresupposedTables(ctx context.Context, db *sqlx.DB) error {
 		return fmt.Errorf("failed to read BelegManager database tables: %w", queryErr)
 	}
 	if len(presupposedTables) != presupposedTableCount {
-		return fmt.Errorf("%w: present are only %v", ErrMissingTables, presupposedTables)
+		return fmt.Errorf("%w: present are only %v", errMissingTables, presupposedTables)
 	}
 
 	return nil
