@@ -25,7 +25,7 @@ func logFileName(t time.Time) string {
 	return fmt.Sprintf("_import-log-%s.csv", t.Format(belegmanager.RunTimestampLayout))
 }
 
-func WriteLogFile(dir string, t time.Time, results []Result) (string, error) {
+func writeLogFile(dir string, t time.Time, results []importResult) (string, error) {
 	logFilePath := filepath.Join(dir, logFileName(t))
 	logFile, err := os.OpenFile(logFilePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -40,7 +40,7 @@ func WriteLogFile(dir string, t time.Time, results []Result) (string, error) {
 	return logFilePath, nil
 }
 
-func writeLog(w io.Writer, results []Result) error {
+func writeLog(w io.Writer, results []importResult) error {
 	header := []string{"OriginalPath", "BelegID", "BelegName", "BelegDate", "InvoiceTotal", "InvoiceTotalConfidence", "VatRate", "Status", "Error"}
 	rows := make([][]string, len(results))
 	for i, result := range results {
@@ -50,23 +50,23 @@ func writeLog(w io.Writer, results []Result) error {
 	return csv.NewWriter(w).WriteAll(append([][]string{header}, rows...))
 }
 
-func (r Result) csvLogRow() []string {
-	belegColumns := belegToCsvLog(r.Beleg)
-	documentColumns := documentToCsvLog(r.Document)
+func (r importResult) csvLogRow() []string {
+	belegColumns := belegToCsvLog(r.beleg)
+	documentColumns := documentToCsvLog(r.document)
 
 	errorMessage := ""
-	if r.Err != nil {
-		errorMessage = r.Err.Error()
+	if r.err != nil {
+		errorMessage = r.err.Error()
 	}
 
-	return slices.Concat([]string{r.File}, belegColumns, documentColumns, []string{r.status(), errorMessage})
+	return slices.Concat([]string{r.file}, belegColumns, documentColumns, []string{r.status(), errorMessage})
 }
 
-func (r Result) status() string {
+func (r importResult) status() string {
 	switch {
-	case r.Err != nil:
+	case r.err != nil:
 		return statusFailed
-	case r.Skipped:
+	case r.skipped:
 		return statusSkipped
 	default:
 		return statusImported

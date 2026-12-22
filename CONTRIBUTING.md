@@ -29,7 +29,7 @@ in the [README](README.md#documentation).
 ```shell
 go tool mage fmt                                                # format
 go run . --help                                                 # run the CLI
-go test -run TestImporter_Run_belegManager ./internal/importer  # a single test
+go test -run Test_writeLog_writeError ./internal/importer       # a single test
 go test -fuzz=FuzzParseVATRate ./internal/docintel              # fuzz until Ctrl-C
 ```
 

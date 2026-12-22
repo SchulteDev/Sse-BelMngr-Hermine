@@ -128,25 +128,25 @@ func writeInputFile(t *testing.T, name, content string) string {
 	return bmtest.WriteFile(t, t.TempDir(), name, content)
 }
 
-// TestImporter_Run_belegManager imports twice: the second run skips the file without analysis.
-func TestImporter_Run_belegManager(t *testing.T) {
+// TestImporter_importFiles_belegManager imports twice: the second run skips the file without analysis.
+func TestImporter_importFiles_belegManager(t *testing.T) {
 	store := openBelegManagerStore(t)
 	db := openDatabase(t, store)
 	invoiceFilePath := filepath.Join(docintelTestDataDir, invoiceExampleFileName)
 	var analyzeCalls atomic.Int32
-	im := New(countingAnalyzer(fixtureAnalyzer(t), &analyzeCalls), store, 2)
+	im := New(countingAnalyzer(fixtureAnalyzer(t), &analyzeCalls), store, Options{Concurrency: 2})
 
 	for run := range 2 {
-		results := im.Run(t.Context(), []string{invoiceFilePath})
+		results := im.importFiles(t.Context(), []string{invoiceFilePath})
 
 		require.Len(t, results, 1, "run %d", run)
 		result := results[0]
-		require.NoError(t, result.Err, "run %d", run)
-		assert.Equal(t, invoiceFilePath, result.File)
-		assert.Equal(t, run == 1, result.Skipped, "run %d", run)
-		assert.Equal(t, run == 0, result.Document != nil, "run %d", run)
+		require.NoError(t, result.err, "run %d", run)
+		assert.Equal(t, invoiceFilePath, result.file)
+		assert.Equal(t, run == 1, result.skipped, "run %d", run)
+		assert.Equal(t, run == 0, result.document != nil, "run %d", run)
 		assert.EqualValues(t, 1, analyzeCalls.Load(), "run %d: only the first run analyzes the file", run)
-		beleg := result.Beleg
+		beleg := result.beleg
 		require.NotNil(t, beleg)
 		assert.EqualValues(t, 1, beleg.ID, "run %d must create or return the same Beleg", run)
 		assert.Equal(t, "MICROSOFT AND CONTONSO PARTNERSHIP PR... from CONTOSO to MICROSOFT", beleg.Name)
@@ -162,19 +162,19 @@ func TestImporter_Run_belegManager(t *testing.T) {
 	assert.FileExists(t, filepath.Join(store.DataDir(), invoiceExampleFileName))
 }
 
-func TestImporter_Run_importsDocument(t *testing.T) {
+func TestImporter_importFiles_importsDocument(t *testing.T) {
 	store := openBelegManagerStore(t)
 	db := openDatabase(t, store)
 	inputDir := filepath.Dir(writeInputFile(t, testFile, "invoice"))
 
-	results := New(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), store, 1).
-		Run(t.Context(), []string{inputDir + "/dir/../" + testFile})
+	results := New(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), store, Options{Concurrency: 1}).
+		importFiles(t.Context(), []string{inputDir + "/dir/../" + testFile})
 
 	require.Len(t, results, 1)
-	require.NoError(t, results[0].Err)
-	assert.False(t, results[0].Skipped)
-	assert.Equal(t, filepath.Join(inputDir, testFile), results[0].File, "the path is cleaned")
-	beleg := results[0].Beleg
+	require.NoError(t, results[0].err)
+	assert.False(t, results[0].skipped)
+	assert.Equal(t, filepath.Join(inputDir, testFile), results[0].file, "the path is cleaned")
+	beleg := results[0].beleg
 	require.NotNil(t, beleg)
 	assert.Equal(t, "Invoice INV-1 from Vendor to Customer Street 1 ", beleg.Name)
 	assert.Equal(t, []string{"Customer, Street 1", testVendor}, linkedCategories(t, db, beleg))
@@ -182,8 +182,8 @@ func TestImporter_Run_importsDocument(t *testing.T) {
 	assert.FileExists(t, filepath.Join(store.DataDir(), testFile))
 }
 
-// TestImporter_Run_rollsBackOnError fails at the vendor's category, which is deleted in BelegManager.
-func TestImporter_Run_rollsBackOnError(t *testing.T) {
+// TestImporter_importFiles_rollsBackOnError fails at the vendor's category, which is deleted in BelegManager.
+func TestImporter_importFiles_rollsBackOnError(t *testing.T) {
 	store := openBelegManagerStore(t)
 	db := openDatabase(t, store)
 	_, insertErr := db.ExecContext(t.Context(),
@@ -192,14 +192,14 @@ func TestImporter_Run_rollsBackOnError(t *testing.T) {
 	require.NoError(t, insertErr)
 	categoryCount := countRows(t, db, "BmDoc_Kategorie")
 
-	results := New(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), store, 1).
-		Run(t.Context(), []string{writeInputFile(t, testFile, "invoice")})
+	results := New(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), store, Options{Concurrency: 1}).
+		importFiles(t.Context(), []string{writeInputFile(t, testFile, "invoice")})
 
 	require.Len(t, results, 1)
-	require.ErrorContains(t, results[0].Err, `failed to link category "Vendor"`)
-	require.ErrorContains(t, results[0].Err, "is deleted")
-	assert.Nil(t, results[0].Beleg)
-	assert.NotNil(t, results[0].Document, "the analyzed document is kept for the import log")
+	require.ErrorContains(t, results[0].err, `failed to link category "Vendor"`)
+	require.ErrorContains(t, results[0].err, "is deleted")
+	assert.Nil(t, results[0].beleg)
+	assert.NotNil(t, results[0].document, "the analyzed document is kept for the import log")
 	assert.Zero(t, countRows(t, db, "BmDoc_Beleg"), "the transaction must be rolled back")
 	assert.Zero(t, countRows(t, db, "BmDoc_Asset"))
 	assert.Zero(t, countRows(t, db, "BmDoc_LinkTable"))
@@ -207,22 +207,22 @@ func TestImporter_Run_rollsBackOnError(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(store.DataDir(), testFile), "the copied file must be removed again")
 }
 
-func TestImporter_Run_skipsNonInvoices(t *testing.T) {
+func TestImporter_importFiles_skipsNonInvoices(t *testing.T) {
 	store := openBelegManagerStore(t)
 
-	results := New(staticAnalyzer(invoiceResult("receipt", docintel.DocTypeInvoice)), store, 1).
-		Run(t.Context(), []string{writeInputFile(t, testFile, "invoice")})
+	results := New(staticAnalyzer(invoiceResult("receipt", docintel.DocTypeInvoice)), store, Options{Concurrency: 1}).
+		importFiles(t.Context(), []string{writeInputFile(t, testFile, "invoice")})
 
 	require.Len(t, results, 2, "one result per document")
-	require.ErrorIs(t, results[0].Err, errNotAnInvoice)
-	require.ErrorContains(t, results[0].Err, `"receipt"`)
-	assert.Nil(t, results[0].Beleg)
-	require.NoError(t, results[1].Err)
+	require.ErrorIs(t, results[0].err, errNotAnInvoice)
+	require.ErrorContains(t, results[0].err, `"receipt"`)
+	assert.Nil(t, results[0].beleg)
+	require.NoError(t, results[1].err)
 	assert.Equal(t, 1, countRows(t, openDatabase(t, store), "BmDoc_Beleg"), "only the invoice is imported")
 }
 
-// TestImporter_Run_singleWriter must not fail with "database is locked".
-func TestImporter_Run_singleWriter(t *testing.T) {
+// TestImporter_importFiles_singleWriter must not fail with "database is locked".
+func TestImporter_importFiles_singleWriter(t *testing.T) {
 	const fileCount = 8
 	store := openBelegManagerStore(t)
 	inputDir := t.TempDir()
@@ -231,31 +231,31 @@ func TestImporter_Run_singleWriter(t *testing.T) {
 		files[i] = bmtest.WriteFile(t, inputDir, fmt.Sprintf("invoice-%d.pdf", i), fmt.Sprintf("invoice %d", i))
 	}
 
-	results := New(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), store, fileCount).Run(t.Context(), files)
+	results := New(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), store, Options{Concurrency: fileCount}).importFiles(t.Context(), files)
 
 	require.Len(t, results, fileCount)
 	for i, result := range results {
-		assert.Equal(t, files[i], result.File, "results keep the order of the files")
-		require.NoError(t, result.Err)
+		assert.Equal(t, files[i], result.file, "results keep the order of the files")
+		require.NoError(t, result.err)
 	}
 	db := openDatabase(t, store)
 	assert.Equal(t, fileCount, countRows(t, db, "BmDoc_Beleg"))
 	assert.Equal(t, fileCount, countRows(t, db, "BmDoc_Asset"))
 }
 
-func TestImporter_Run_importsOnlyTheFirstInvoiceOfAFile(t *testing.T) {
+func TestImporter_importFiles_importsOnlyTheFirstInvoiceOfAFile(t *testing.T) {
 	store := openBelegManagerStore(t)
 	var logs bytes.Buffer
 	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	filePath := writeInputFile(t, testFile, "invoice")
 
-	results := New(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice, docintel.DocTypeInvoice)), store, 1).
-		Run(ctx, []string{filePath})
+	results := New(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice, docintel.DocTypeInvoice)), store, Options{Concurrency: 1}).
+		importFiles(ctx, []string{filePath})
 
 	require.Len(t, results, 2)
-	require.NoError(t, results[0].Err)
-	require.ErrorIs(t, results[1].Err, errMultipleInvoices)
-	assert.Nil(t, results[1].Beleg)
+	require.NoError(t, results[0].err)
+	require.ErrorIs(t, results[1].err, errMultipleInvoices)
+	assert.Nil(t, results[1].beleg)
 	assert.Equal(t, 1, countRows(t, openDatabase(t, store), "BmDoc_Beleg"), "the second invoice must not overwrite the first")
 	// Documents are numbered from 1 in the log; only the failed one is logged as warning.
 	assert.Contains(t, logs.String(), `level=DEBUG msg="Document imported" file=`+filePath+" document=1\n")
@@ -263,7 +263,7 @@ func TestImporter_Run_importsOnlyTheFirstInvoiceOfAFile(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(logs.String(), "level=WARN"))
 }
 
-func TestImporter_Run_importsNoFurtherInvoiceAfterTheFirstFailed(t *testing.T) {
+func TestImporter_importFiles_importsNoFurtherInvoiceAfterTheFirstFailed(t *testing.T) {
 	store := openBelegManagerStore(t)
 	db := openDatabase(t, store)
 	const deletedVendor = "Deleted Vendor"
@@ -274,81 +274,81 @@ func TestImporter_Run_importsNoFurtherInvoiceAfterTheFirstFailed(t *testing.T) {
 	result := invoiceResult(docintel.DocTypeInvoice, docintel.DocTypeInvoice)
 	result.Documents[0] = docintel.Document{DocType: docintel.DocTypeInvoice, VendorName: deletedVendor}
 
-	results := New(staticAnalyzer(result), store, 1).Run(t.Context(), []string{writeInputFile(t, testFile, "invoice")})
+	results := New(staticAnalyzer(result), store, Options{Concurrency: 1}).importFiles(t.Context(), []string{writeInputFile(t, testFile, "invoice")})
 
 	require.Len(t, results, 2)
-	require.ErrorContains(t, results[0].Err, "is deleted")
-	require.ErrorIs(t, results[1].Err, errMultipleInvoices)
-	assert.Nil(t, results[1].Beleg)
+	require.ErrorContains(t, results[0].err, "is deleted")
+	require.ErrorIs(t, results[1].err, errMultipleInvoices)
+	assert.Nil(t, results[1].beleg)
 	assert.Zero(t, countRows(t, db, "BmDoc_Beleg"), "the second invoice must not be imported in place of the first")
 }
 
-func TestImporter_Run_reportsFilesWithoutDocument(t *testing.T) {
+func TestImporter_importFiles_reportsFilesWithoutDocument(t *testing.T) {
 	store := openBelegManagerStore(t)
 	filePath := writeInputFile(t, testFile, "invoice")
 
-	results := New(staticAnalyzer(&docintel.AnalyzeResult{}), store, 1).Run(t.Context(), []string{filePath})
+	results := New(staticAnalyzer(&docintel.AnalyzeResult{}), store, Options{Concurrency: 1}).importFiles(t.Context(), []string{filePath})
 
 	require.Len(t, results, 1, "the file must appear in the import log")
-	assert.Equal(t, filePath, results[0].File)
-	require.ErrorIs(t, results[0].Err, errNoDocument)
+	assert.Equal(t, filePath, results[0].file)
+	require.ErrorIs(t, results[0].err, errNoDocument)
 	assert.Zero(t, countRows(t, openDatabase(t, store), "BmDoc_Asset"))
 }
 
-func TestImporter_Run_skipsAlreadyImportedFile(t *testing.T) {
+func TestImporter_importFiles_skipsAlreadyImportedFile(t *testing.T) {
 	store := openBelegManagerStore(t)
 	importedFile := writeInputFile(t, testFile, "invoice")
 	newFile := writeInputFile(t, "b.pdf", "other invoice")
-	firstResults := New(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), store, 1).Run(t.Context(), []string{importedFile})
-	require.NoError(t, firstResults[0].Err)
+	firstResults := New(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), store, Options{Concurrency: 1}).importFiles(t.Context(), []string{importedFile})
+	require.NoError(t, firstResults[0].err)
 	var analyzeCalls atomic.Int32
 
-	results := New(countingAnalyzer(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), &analyzeCalls), store, 1).
-		Run(t.Context(), []string{importedFile, newFile})
+	results := New(countingAnalyzer(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), &analyzeCalls), store, Options{Concurrency: 1}).
+		importFiles(t.Context(), []string{importedFile, newFile})
 
 	require.Len(t, results, 2)
-	assert.Equal(t, Result{File: importedFile, Beleg: firstResults[0].Beleg, Skipped: true}, results[0])
-	require.NoError(t, results[1].Err)
-	assert.False(t, results[1].Skipped)
-	assert.NotEqual(t, firstResults[0].Beleg.ID, results[1].Beleg.ID)
+	assert.Equal(t, importResult{file: importedFile, beleg: firstResults[0].beleg, skipped: true}, results[0])
+	require.NoError(t, results[1].err)
+	assert.False(t, results[1].skipped)
+	assert.NotEqual(t, firstResults[0].beleg.ID, results[1].beleg.ID)
 	assert.EqualValues(t, 1, analyzeCalls.Load(), "only the new file is analyzed")
 }
 
-// TestImporter_Run_lookupFailureFailsFile removes the imported copy, so that the lookup cannot compare content.
-func TestImporter_Run_lookupFailureFailsFile(t *testing.T) {
+// TestImporter_importFiles_lookupFailureFailsFile removes the imported copy, so that the lookup cannot compare content.
+func TestImporter_importFiles_lookupFailureFailsFile(t *testing.T) {
 	store := openBelegManagerStore(t)
 	filePath := writeInputFile(t, testFile, "invoice")
 	var analyzeCalls atomic.Int32
-	im := New(countingAnalyzer(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), &analyzeCalls), store, 1)
-	require.NoError(t, im.Run(t.Context(), []string{filePath})[0].Err)
+	im := New(countingAnalyzer(staticAnalyzer(invoiceResult(docintel.DocTypeInvoice)), &analyzeCalls), store, Options{Concurrency: 1})
+	require.NoError(t, im.importFiles(t.Context(), []string{filePath})[0].err)
 	require.NoError(t, os.Remove(filePath))
 
-	results := im.Run(t.Context(), []string{filePath})
+	results := im.importFiles(t.Context(), []string{filePath})
 
 	require.Len(t, results, 1)
-	require.ErrorIs(t, results[0].Err, os.ErrNotExist)
-	assert.False(t, results[0].Skipped)
-	assert.Nil(t, results[0].Beleg)
+	require.ErrorIs(t, results[0].err, os.ErrNotExist)
+	assert.False(t, results[0].skipped)
+	assert.Nil(t, results[0].beleg)
 	assert.EqualValues(t, 1, analyzeCalls.Load(), "a file must not be analyzed if the lookup failed")
 }
 
-func TestImporter_Run_fileRemovedDuringAnalysis(t *testing.T) {
+func TestImporter_importFiles_fileRemovedDuringAnalysis(t *testing.T) {
 	store := openBelegManagerStore(t)
 	analyzer := analyzerFunc(func(_ context.Context, filePath string) (*docintel.AnalyzeResult, error) {
 		return invoiceResult(docintel.DocTypeInvoice), os.Remove(filePath)
 	})
 
-	results := New(analyzer, store, 1).Run(t.Context(), []string{writeInputFile(t, testFile, "invoice")})
+	results := New(analyzer, store, Options{Concurrency: 1}).importFiles(t.Context(), []string{writeInputFile(t, testFile, "invoice")})
 
 	require.Len(t, results, 1)
-	require.ErrorIs(t, results[0].Err, os.ErrNotExist)
-	assert.Nil(t, results[0].Beleg)
+	require.ErrorIs(t, results[0].err, os.ErrNotExist)
+	assert.Nil(t, results[0].beleg)
 	db := openDatabase(t, store)
 	assert.Zero(t, countRows(t, db, "BmDoc_Asset"))
 	assert.Zero(t, countRows(t, db, "BmDoc_Beleg"))
 }
 
-func TestImporter_Run_boundedConcurrency(t *testing.T) {
+func TestImporter_importFiles_boundedConcurrency(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const concurrency = 2
 		const fileCount = 6
@@ -373,13 +373,13 @@ func TestImporter_Run_boundedConcurrency(t *testing.T) {
 			filesToImport[i] = fmt.Sprintf("invoice-%d.pdf", i)
 		}
 
-		results := New(analyzer, store, concurrency).Run(t.Context(), filesToImport)
+		results := New(analyzer, store, Options{Concurrency: concurrency}).importFiles(t.Context(), filesToImport)
 
 		require.Len(t, results, fileCount, "one result per file must be collected")
 		for i, result := range results {
-			assert.Equal(t, filesToImport[i], result.File, "results keep the order of the files")
-			assert.Nil(t, result.Beleg)
-			require.EqualError(t, result.Err, "analysis failed")
+			assert.Equal(t, filesToImport[i], result.file, "results keep the order of the files")
+			assert.Nil(t, result.beleg)
+			require.EqualError(t, result.err, "analysis failed")
 		}
 		assert.EqualValues(t, concurrency, maxInFlight.Load(), "at most %d documents may be analyzed concurrently", concurrency)
 	})

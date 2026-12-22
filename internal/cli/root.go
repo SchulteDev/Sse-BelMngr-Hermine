@@ -1,5 +1,5 @@
 // Package cli implements the command line interface: flags, configuration (flag > environment variable,
-// also from a .env file > default), logging setup and the import run.
+// also from a .env file > default), logging setup and exit codes.
 package cli
 
 import (
@@ -8,6 +8,8 @@ import (
 	"io"
 
 	"github.com/spf13/cobra"
+
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/importer"
 )
 
 const shortCommandDescription = "Sse-BelMngr-Hermine analyzes local documents " +
@@ -43,7 +45,7 @@ func exitCode(err error) int {
 	switch {
 	case err == nil:
 		return exitOK
-	case errors.Is(err, errImportFailures):
+	case errors.Is(err, importer.ErrImportFailures):
 		return exitImportFailures
 	default:
 		return exitError

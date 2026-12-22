@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/importer"
 )
 
 func Test_exitCode(t *testing.T) {
@@ -18,7 +20,7 @@ func Test_exitCode(t *testing.T) {
 		want int
 	}{
 		{"success", nil, 0},
-		{"import failures", fmt.Errorf("%w: 1 of 2 documents failed", errImportFailures), 2},
+		{"import failures", fmt.Errorf("%w: 1 of 2 documents failed", importer.ErrImportFailures), 2},
 		{"other error", errors.New("database not accessible"), 1},
 		{"interrupted", fmt.Errorf("import interrupted: %w", context.Canceled), 1},
 	}

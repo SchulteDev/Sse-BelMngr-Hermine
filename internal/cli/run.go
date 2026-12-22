@@ -2,11 +2,9 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"time"
 
 	"github.com/bmatcuk/doublestar/v4"
 
@@ -16,10 +14,6 @@ import (
 	"github.com/SchulteDev/Sse-BelMngr-Hermine/internal/logctx"
 )
 
-// errImportFailures means the run completed, but documents failed to import.
-var errImportFailures = errors.New("import incomplete")
-
-// runImport carries on after a file fails and reports the failures only at the end; skipped files are no failures.
 func runImport(ctx context.Context, out io.Writer, cfg Config) error {
 	logger := newLogger(out, cfg.LogLevel)
 	ctx = logctx.With(ctx, logger)
@@ -44,44 +38,8 @@ func runImport(ctx context.Context, out io.Writer, cfg Config) error {
 		}
 	}()
 
-	runAt := time.Now()
-	backupPath, backupErr := store.Backup(ctx, runAt)
-	if backupErr != nil {
-		return backupErr
-	}
-	logger.InfoContext(ctx, "Backed up BelegManager database", slog.String("backup_file", backupPath))
-	if pruneErr := store.PruneBackups(ctx, cfg.KeepBackups); pruneErr != nil {
-		logger.WarnContext(ctx, "Failed to remove old BelegManager database backups", slog.Any("error", pruneErr))
-	}
-
 	analyzer := docintel.New(docintel.Config{Endpoint: cfg.DIEndpoint, Key: cfg.DIKey, Timeout: cfg.DITimeout})
-	results := importer.New(analyzer, store, cfg.Concurrency).Run(ctx, filesToImport)
+	options := importer.Options{Concurrency: cfg.Concurrency, KeepBackups: cfg.KeepBackups}
 
-	logFilePath, logErr := importer.WriteLogFile(store.DataDir(), runAt, results)
-	if logErr != nil {
-		logger.WarnContext(ctx, "Failed to write CSV import log", slog.Any("error", logErr))
-	} else {
-		logger.InfoContext(ctx, "Wrote CSV import log", slog.String("csv_log_file", logFilePath))
-	}
-
-	if ctx.Err() != nil {
-		return fmt.Errorf("import interrupted: %w", context.Cause(ctx))
-	}
-
-	return importFailuresErr(results)
-}
-
-func importFailuresErr(results []importer.Result) error {
-	failed := 0
-	for _, result := range results {
-		if result.Err != nil {
-			failed++
-		}
-	}
-	if failed == 0 {
-		return nil
-	}
-
-	return fmt.Errorf("%w: %d of %d documents failed, see the warnings above and the CSV import log",
-		errImportFailures, failed, len(results))
+	return importer.New(analyzer, store, options).Run(ctx, filesToImport)
 }

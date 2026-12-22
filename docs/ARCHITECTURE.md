@@ -10,10 +10,10 @@ decisions: [ADRs](adr).
 ```mermaid
 flowchart LR
     main["main.go<br/>signals, build info"] --> cli
-    cli["internal/cli<br/>flags, config, run"] --> importer
+    cli["internal/cli<br/>flags, config, exit codes"] --> importer
     cli --> docintel
     cli --> belegmanager
-    importer["internal/importer<br/>worker pool, mapping, CSV log"] --> docintel
+    importer["internal/importer<br/>run, worker pool, mapping, CSV log"] --> docintel
     importer --> belegmanager
     docintel["internal/docintel<br/>REST client, result types"] -->|HTTPS| azure[("Azure AI<br/>Document Intelligence")]
     belegmanager["internal/belegmanager<br/>store, backup, transactions"] -->|SQL| db[("BelegManager.db4")]
@@ -23,10 +23,10 @@ flowchart LR
 | Package                 | Responsibility                                                                                    |
 |-------------------------|---------------------------------------------------------------------------------------------------|
 | `main`                  | Signal context (Ctrl-C, SIGTERM); build info from `-ldflags -X` or `debug.ReadBuildInfo`.         |
-| `internal/cli`          | Cobra command, flags, environment and `.env`, default paths per OS, logger, `runImport`, exit codes. |
+| `internal/cli`          | Cobra command, flags, environment and `.env`, default paths per OS, logger, glob, opening and closing the `Store`, exit codes. |
 | `internal/docintel`     | REST client for the `prebuilt-invoice` model ([ADR 0001](adr/0001-raw-rest-client-for-document-intelligence.md)); decodes the result into a typed `Document` with the invoice fields as recognized. |
 | `internal/belegmanager` | `Store`, safe for concurrent use: open, validate, backup, pruning, re-import lookup and the import of a Beleg with asset, categories and links in one transaction (file compensation); test helpers in `bmtest`. |
-| `internal/importer`     | Worker pool over an `Analyzer` (the Azure boundary) and the `Store`; document rules (invoices only, the first per file); invoice → `BelegData` mapping (formatting of names, categories and comment); CSV import log. |
+| `internal/importer`     | `Importer.Run`, a whole run: backup, pruning, import, CSV import log, outcome. Worker pool over an `Analyzer` (the Azure boundary) and the `Store`; document rules (invoices only, the first per file); invoice → `BelegData` mapping (formatting of names, categories and comment). |
 | `internal/logctx`       | Carries the `*slog.Logger` in the `context.Context`.                                              |
 
 - `docintel` and `belegmanager` do not know each other; `importer` connects them and is tested with
@@ -44,28 +44,29 @@ sequenceDiagram
     CLI ->> CLI: PreRunE: load .env, apply env vars, validate
     CLI ->> CLI: glob files (stop with exit 0 if none)
     CLI ->> BM: Open (validate schema)
-    CLI ->> BM: Backup (VACUUM INTO), PruneBackups
     CLI ->> IM: Run(files)
+    IM ->> BM: Backup (VACUUM INTO), PruneBackups
     par up to --concurrency files
         IM ->> BM: FindImported (skip the file if it has a Beleg)
         IM ->> DI: Analyze(file)
         DI -->> IM: AnalyzeResult
         IM ->> BM: Import (one transaction)
     end
-    IM -->> CLI: results
-    CLI ->> CLI: write CSV import log (also after Ctrl-C)
+    IM ->> IM: write CSV import log (also after Ctrl-C)
+    IM -->> CLI: nil, ErrImportFailures or another error
+    CLI ->> BM: Close
     CLI ->> CLI: exit code
 ```
 
 ## Key Invariants
 
 - **Schema guard:** `belegmanager.Open` refuses another `databaseVersion` or a missing `BmDoc_*` table; rows are written the way BelegManager does, the schema is never changed.
-- **Backup before writing:** `VACUUM INTO` before the first write, a failed backup aborts the run; backup and CSV log share one run timestamp and are never overwritten ([ADR 0003](adr/0003-vacuum-into-backups-with-opt-in-pruning.md)).
+- **Backup before writing:** `Importer.Run` starts with `VACUUM INTO`, a failed backup aborts the run; backup and CSV log share one run timestamp and are never overwritten ([ADR 0003](adr/0003-vacuum-into-backups-with-opt-in-pruning.md)).
 - **Single database user:** many files are analyzed at a time, but the `Store` serializes its database access with a one-slot lock ([ADR 0004](adr/0004-single-writer-and-per-document-transactions.md)).
 - **One transaction per document:** `Store.Import`; its rollback also removes the file copied in it, all file writes go through an `os.Root` on the data directory ([ADR 0004](adr/0004-single-writer-and-per-document-transactions.md)).
 - **Re-import detection:** a non-deleted asset of the same name and SHA-256 with a Beleg (even a deleted one) skips the file; `Import` looks the file up again in its transaction and links the new Beleg to an unassigned one ([ADR 0005](adr/0005-content-hash-reimport-detection.md)).
 - **One invoice per file:** further invoices fail with `errMultipleInvoices`.
-- **Exit codes:** `errImportFailures` (after the CSV log is written) maps to 2, every other error, Ctrl-C included, to 1.
+- **Exit codes:** `importer.ErrImportFailures` (after the CSV log is written) maps to 2, every other error, Ctrl-C included, to 1.
 - **Cancellation:** Ctrl-C cancels the root context and rolls back the open transaction; after a hard kill a copied file may remain without an asset.
 
 ## Logging
