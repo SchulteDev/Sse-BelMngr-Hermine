@@ -16,21 +16,23 @@ const (
 )
 
 func belegData(d *docintel.Document) belegmanager.BelegData {
+	vendor, customer := partyName(d.VendorName), partyName(d.CustomerName)
+
 	return belegmanager.BelegData{
-		Name:       invoiceName(d),
+		Name:       invoiceName(d, vendor, customer),
 		Number:     d.InvoiceID,
 		Date:       d.InvoiceDate,
 		Amount:     d.InvoiceTotal,
 		VAT:        d.VATRate,
 		Comment:    comment(d),
-		Categories: categories(d),
+		Categories: categories(customer, vendor),
 	}
 }
 
-func categories(d *docintel.Document) []string {
+func categories(customer, vendor string) []string {
 	var names []string
-	for _, content := range []string{d.CustomerName, d.VendorName} {
-		if name := commaSeparated(content); name != "" {
+	for _, name := range []string{customer, vendor} {
+		if name != "" {
 			names = append(names, name)
 		}
 	}
@@ -38,8 +40,15 @@ func categories(d *docintel.Document) []string {
 	return names
 }
 
-func commaSeparated(s string) string {
-	return strings.TrimRight(strings.ReplaceAll(s, "\n", ", "), ", ")
+func partyName(s string) string {
+	var lines []string
+	for line := range strings.Lines(s) {
+		if text := strings.TrimSpace(line); text != "" {
+			lines = append(lines, text)
+		}
+	}
+
+	return strings.TrimRight(strings.Join(lines, ", "), ", ")
 }
 
 func oneLine(s string) string {
@@ -61,16 +70,21 @@ func comment(d *docintel.Document) string {
 	return itemNamesTextBlock + prefixInvoiceTotalConfidence + confidenceText
 }
 
-func invoiceName(d *docintel.Document) string {
-	vendorName := oneLine(d.VendorName)
-	customerName := oneLine(d.CustomerName)
-
+func invoiceName(d *docintel.Document, vendor, customer string) string {
+	name := strings.TrimSpace("Invoice " + d.InvoiceID)
 	if len(d.ItemDescriptions) == 1 {
-		itemContent := truncateRunes(oneLine(d.ItemDescriptions[0]), maxInvoiceNameItemRunes)
-		return fmt.Sprintf("%s from %s to %s", itemContent, vendorName, customerName)
+		if item := strings.TrimSpace(oneLine(d.ItemDescriptions[0])); item != "" {
+			name = truncateRunes(item, maxInvoiceNameItemRunes)
+		}
+	}
+	if vendor != "" {
+		name += " from " + vendor
+	}
+	if customer != "" {
+		name += " to " + customer
 	}
 
-	return fmt.Sprintf("Invoice %s from %s to %s", d.InvoiceID, vendorName, customerName)
+	return name
 }
 
 func truncateRunes(s string, maxRunes int) string {

@@ -144,11 +144,11 @@ KEEP_BACKUPS=20
 
 | BelegManager         | Source                                                                                                    |
 |----------------------|-----------------------------------------------------------------------------------------------------------|
-| Beleg name           | `<item> from <vendor> to <customer>` for a single line item (item cut to 40 characters), otherwise `Invoice <number> from <vendor> to <customer>` |
+| Beleg name           | A single non-empty item description (up to 40 characters) or `Invoice <number>`, followed by `from <vendor>` and `to <customer>` when present |
 | Number, date, amount | `InvoiceId`, `InvoiceDate`, `InvoiceTotal`                                                                |
 | VAT rate             | the rate of `TaxDetails` if there is exactly one, otherwise empty                                         |
 | Comment              | the line items and the confidence of `InvoiceTotal`                                                       |
-| Categories           | vendor name and customer name (created if missing, skipped if empty)                                      |
+| Categories           | Vendor and customer names, with non-empty lines joined by a comma and space as in the Beleg name. Empty names are skipped. |
 | Document (asset)     | the file, copied into the data directory; if the name is taken, with a `_<yyyyMMddHHmmss>` suffix (then `_2`, `_3`, …) |
 
 A file becomes one document with one Beleg. Of a file with several invoices only the first is

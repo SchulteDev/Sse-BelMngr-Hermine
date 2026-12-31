@@ -174,7 +174,7 @@ func TestImporter_importFiles_importsDocument(t *testing.T) {
 	assert.Equal(t, filepath.Join(inputDir, testFile), results[0].file, "the path is cleaned")
 	beleg := results[0].beleg
 	require.NotNil(t, beleg)
-	assert.Equal(t, "Invoice INV-1 from Vendor to Customer Street 1 ", beleg.Name)
+	assert.Equal(t, "Invoice INV-1 from Vendor to Customer, Street 1", beleg.Name)
 	assert.Equal(t, []string{"Customer, Street 1", testVendor}, linkedCategories(t, db, beleg))
 	assert.Equal(t, 1, countRows(t, db, "BmDoc_Beleg"))
 	assert.FileExists(t, filepath.Join(store.DataDir(), testFile))
