@@ -29,7 +29,7 @@ func Test_belegData(t *testing.T) {
 				ItemDescriptions:       []string{"First\nitem", "Second item"},
 			},
 			want: belegmanager.BelegData{
-				Name:       "Invoice INV-1 from Vendor Road 2 to Customer Street 1 ",
+				Name:       "Invoice INV-1 from Vendor, Road 2 to Customer, Street 1",
 				Number:     "INV-1",
 				Date:       new("2025-01-01"),
 				Amount:     new(119.0),
@@ -45,7 +45,7 @@ func Test_belegData(t *testing.T) {
 				ItemDescriptions:       []string{"Test item description"},
 			},
 			want: belegmanager.BelegData{
-				Name:    "Test item description from  to ",
+				Name:    "Test item description",
 				Comment: "- Test item description" + prefixInvoiceTotalConfidence + "0.95",
 			},
 		},
@@ -59,7 +59,7 @@ func Test_belegData(t *testing.T) {
 				},
 			},
 			want: belegmanager.BelegData{
-				Name: "Invoice  from  to ",
+				Name: "Invoice",
 				Comment: "- This description is longer than forty characters\n" +
 					"- Another very long description of an item, product, or whatever" + prefixInvoiceTotalConfidence + "0.85",
 			},
@@ -71,7 +71,7 @@ func Test_belegData(t *testing.T) {
 				ItemDescriptions:       []string{},
 			},
 			want: belegmanager.BelegData{
-				Name:    "Invoice  from  to ",
+				Name:    "Invoice",
 				Comment: prefixInvoiceTotalConfidence + "1.00",
 			},
 		},
@@ -79,14 +79,14 @@ func Test_belegData(t *testing.T) {
 			name:     "single item without confidence",
 			document: docintel.Document{ItemDescriptions: []string{"Item without confidence"}},
 			want: belegmanager.BelegData{
-				Name:    "Item without confidence from  to ",
+				Name:    "Item without confidence",
 				Comment: "- Item without confidence" + prefixInvoiceTotalConfidence + "-",
 			},
 		},
 		{
 			name: "empty document",
 			want: belegmanager.BelegData{
-				Name:    "Invoice  from  to ",
+				Name:    "Invoice",
 				Comment: prefixInvoiceTotalConfidence + "-",
 			},
 		},
@@ -97,7 +97,7 @@ func Test_belegData(t *testing.T) {
 				ItemDescriptions: []string{"Item with short description"},
 			},
 			want: belegmanager.BelegData{
-				Name:       "Item with short description from Vendor A to ",
+				Name:       "Item with short description from Vendor A",
 				Comment:    "- Item with short description" + prefixInvoiceTotalConfidence + "-",
 				Categories: []string{"Vendor A"},
 			},
@@ -109,7 +109,7 @@ func Test_belegData(t *testing.T) {
 				ItemDescriptions: []string{"Very long description exceeding forty characters for truncation"},
 			},
 			want: belegmanager.BelegData{
-				Name:       "Very long description exceeding forty... from Vendor B to ",
+				Name:       "Very long description exceeding forty... from Vendor B",
 				Comment:    "- Very long description exceeding forty characters for truncation" + prefixInvoiceTotalConfidence + "-",
 				Categories: []string{"Vendor B"},
 			},
@@ -122,7 +122,7 @@ func Test_belegData(t *testing.T) {
 				ItemDescriptions: []string{"2x Übernachtung mit Frühstück, Größe Doppelzimmer, Münchner Straße"},
 			},
 			want: belegmanager.BelegData{
-				Name:       "2x Übernachtung mit Frühstück, Größe ... from Hotel Garnì to ",
+				Name:       "2x Übernachtung mit Frühstück, Größe ... from Hotel Garnì",
 				Comment:    "- 2x Übernachtung mit Frühstück, Größe Doppelzimmer, Münchner Straße" + prefixInvoiceTotalConfidence + "-",
 				Categories: []string{"Hotel Garnì"},
 			},
@@ -131,7 +131,7 @@ func Test_belegData(t *testing.T) {
 			name:     "single item with empty description",
 			document: docintel.Document{ItemDescriptions: []string{""}},
 			want: belegmanager.BelegData{
-				Name:    " from  to ",
+				Name:    "Invoice",
 				Comment: "- " + prefixInvoiceTotalConfidence + "-",
 			},
 		},
@@ -139,7 +139,7 @@ func Test_belegData(t *testing.T) {
 			name:     "single item with description of exactly 40 runes",
 			document: docintel.Document{ItemDescriptions: []string{strings.Repeat("ä", 40)}},
 			want: belegmanager.BelegData{
-				Name:    strings.Repeat("ä", 40) + " from  to ",
+				Name:    strings.Repeat("ä", 40),
 				Comment: "- " + strings.Repeat("ä", 40) + prefixInvoiceTotalConfidence + "-",
 			},
 		},
@@ -147,7 +147,7 @@ func Test_belegData(t *testing.T) {
 			name:     "single item with description of 41 runes",
 			document: docintel.Document{ItemDescriptions: []string{strings.Repeat("ä", 41)}},
 			want: belegmanager.BelegData{
-				Name:    strings.Repeat("ä", 37) + "... from  to ",
+				Name:    strings.Repeat("ä", 37) + "...",
 				Comment: "- " + strings.Repeat("ä", 41) + prefixInvoiceTotalConfidence + "-",
 			},
 		},
@@ -155,7 +155,7 @@ func Test_belegData(t *testing.T) {
 			name:     "single item with description of 100 three-byte runes",
 			document: docintel.Document{ItemDescriptions: []string{strings.Repeat("€", 100)}},
 			want: belegmanager.BelegData{
-				Name:    strings.Repeat("€", 37) + "... from  to ",
+				Name:    strings.Repeat("€", 37) + "...",
 				Comment: "- " + strings.Repeat("€", 100) + prefixInvoiceTotalConfidence + "-",
 			},
 		},
@@ -174,13 +174,40 @@ func Test_belegData(t *testing.T) {
 			},
 		},
 		{
+			name: "missing vendor and multiline customer",
+			document: docintel.Document{
+				VendorName:   " \t\r\n ",
+				CustomerName: "  Company GmbH\r\n\r\n Road 4  \n",
+				InvoiceID:    "INV-1",
+			},
+			want: belegmanager.BelegData{
+				Name:       "Invoice INV-1 to Company GmbH, Road 4",
+				Number:     "INV-1",
+				Comment:    prefixInvoiceTotalConfidence + "-",
+				Categories: []string{"Company GmbH, Road 4"},
+			},
+		},
+		{
+			name: "single item with multiline parties",
+			document: docintel.Document{
+				VendorName:       "Shop\nMain Street",
+				CustomerName:     "Customer\nStreet 1",
+				ItemDescriptions: []string{"Lunch"},
+			},
+			want: belegmanager.BelegData{
+				Name:       "Lunch from Shop, Main Street to Customer, Street 1",
+				Comment:    "- Lunch" + prefixInvoiceTotalConfidence + "-",
+				Categories: []string{"Customer, Street 1", "Shop, Main Street"},
+			},
+		},
+		{
 			name: "empty customer skipped as category",
 			document: docintel.Document{
 				VendorName:   "Vendor",
 				CustomerName: "\n",
 			},
 			want: belegmanager.BelegData{
-				Name:       "Invoice  from Vendor to  ",
+				Name:       "Invoice from Vendor",
 				Comment:    prefixInvoiceTotalConfidence + "-",
 				Categories: []string{"Vendor"},
 			},
